@@ -24,8 +24,24 @@ const outDir = join(root, 'src-tauri', 'binaries');
 export const WINDOWS = {
   triple: 'x86_64-pc-windows-msvc',
   release: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/',
-  archive: 'ffmpeg-n9.0-latest-win64-lgpl-9.0.zip',
+  // BtbN's "latest" release keeps only the newest builds, so a fixed archive name 404s after a rotation
+  // (n9.0 became n9.1 between rc.2 and 0.1.0). The name is chosen from the checksum list instead.
+  archive: /^ffmpeg-n(\d+)\.(\d+)-latest-win64-lgpl-\1\.\2\.zip$/,
 };
+
+/** The newest static LGPL Windows archive named in a checksum file, or null. */
+export function newestWindowsArchive(text) {
+  let best = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^[0-9a-fA-F]{64}\s+\*?(.+?)\s*$/.exec(line);
+    const v = m && WINDOWS.archive.exec(m[1]);
+    if (!v) continue;
+    const major = Number(v[1]);
+    const minor = Number(v[2]);
+    if (!best || major > best.major || (major === best.major && minor > best.minor)) best = { name: m[1], major, minor };
+  }
+  return best && best.name;
+}
 
 /** The hash listed for `name` in a `sha256sum`-style file ("<hex>  <name>" or "<hex> *<name>"). */
 export function checksumFor(text, name) {
@@ -62,14 +78,15 @@ function findFile(dir, name) {
 async function windows() {
   const work = mkdtempSync(join(tmpdir(), 'srf-ffmpeg-'));
   try {
-    const zip = join(work, WINDOWS.archive);
-    console.log(`Downloading ${WINDOWS.archive} ...`);
-    await download(WINDOWS.release + WINDOWS.archive, zip);
     const sums = await (await fetch(WINDOWS.release + 'checksums.sha256')).text();
-    const want = checksumFor(sums, WINDOWS.archive);
-    if (!want) throw new Error(`checksums.sha256 does not list ${WINDOWS.archive}`);
+    const archive = newestWindowsArchive(sums);
+    if (!archive) throw new Error('checksums.sha256 lists no static LGPL win64 ffmpeg archive');
+    const zip = join(work, archive);
+    console.log(`Downloading ${archive} ...`);
+    await download(WINDOWS.release + archive, zip);
+    const want = checksumFor(sums, archive);
     const got = await sha256(zip);
-    if (got !== want) throw new Error(`checksum mismatch for ${WINDOWS.archive}: expected ${want}, got ${got}`);
+    if (got !== want) throw new Error(`checksum mismatch for ${archive}: expected ${want}, got ${got}`);
     console.log(`Checksum ok (${got}).`);
     // bsdtar (built into Windows 10+ and macOS) reads zip files.
     const x = spawnSync('tar', ['-xf', zip, '-C', work], { stdio: 'inherit' });
@@ -80,7 +97,7 @@ async function windows() {
     copyFileSync(exe, join(outDir, `ffmpeg-${WINDOWS.triple}.exe`));
     writeFileSync(
       join(outDir, 'FFMPEG-BUILD.txt'),
-      `ffmpeg for Windows (x86_64), LGPL variant, from BtbN FFmpeg-Builds\n${WINDOWS.release}${WINDOWS.archive}\nsha256 ${got}\nretrieved ${new Date().toISOString()}\nSource and build scripts: https://github.com/BtbN/FFmpeg-Builds (ffmpeg source: https://ffmpeg.org/)\n`,
+      `ffmpeg for Windows (x86_64), LGPL variant, from BtbN FFmpeg-Builds\n${WINDOWS.release}${archive}\nsha256 ${got}\nretrieved ${new Date().toISOString()}\nSource and build scripts: https://github.com/BtbN/FFmpeg-Builds (ffmpeg source: https://ffmpeg.org/)\n`,
     );
     console.log(`Wrote src-tauri/binaries/ffmpeg-${WINDOWS.triple}.exe`);
   } finally {

@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checksumFor } from './fetch-ffmpeg.mjs';
+import { checksumFor, newestWindowsArchive } from './fetch-ffmpeg.mjs';
+
+describe('choosing the Windows archive', () => {
+  const h = 'a'.repeat(64);
+  const list = (...names) => names.map((n) => `${h}  ${n}`).join('\n');
+  const all = [
+    'ffmpeg-master-latest-win64-lgpl.zip',
+    'ffmpeg-n8.1-latest-win64-lgpl-8.1.zip',
+    'ffmpeg-n9.1-latest-win64-gpl-9.1.zip',
+    'ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip',
+    'ffmpeg-n9.1-latest-win64-lgpl-9.1.zip',
+  ];
+
+  it('takes the newest static LGPL build, not gpl, shared or master', () => {
+    assert.equal(newestWindowsArchive(list(...all)), 'ffmpeg-n9.1-latest-win64-lgpl-9.1.zip');
+    assert.equal(newestWindowsArchive(list(...all, 'ffmpeg-n10.0-latest-win64-lgpl-10.0.zip')), 'ffmpeg-n10.0-latest-win64-lgpl-10.0.zip');
+  });
+
+  it('returns null when nothing matches', () => {
+    assert.equal(newestWindowsArchive(list('ffmpeg-n9.1-latest-win64-gpl-9.1.zip')), null);
+  });
+});
 
 describe('checksum files', () => {
   const sums = [
