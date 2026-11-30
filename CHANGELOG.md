@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- chore(deps-dev): bump the npm-minor-patch group in /ui with 2 updates ([#36](https://github.com/djryanj/recording-fixer/pull/36))
+
 ## [0.1.0] - 2026-11-28
 
 First public version.
