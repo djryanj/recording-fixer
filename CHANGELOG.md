@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- chore(deps-dev): bump @testing-library/jest-dom from 7.0.1 to 8.0.0 in /ui ([#37](https://github.com/djryanj/recording-fixer/pull/37))
+
 ## [0.1.0] - 2026-11-28
 
 First public version.
