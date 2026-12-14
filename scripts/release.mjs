@@ -7,6 +7,10 @@
 //
 // The changelog is closed out only for a final release. A pre-release (1.2.3-rc.1) leaves it open, so the
 // final version collects everything the candidates did.
+//
+// Dependabot PRs touch no changelog. Every one of them used to get a commit inserting a line at the same
+// spot in CHANGELOG.md, so merging one conflicted all the others. Instead, `prepare` adds one line for each
+// bot PR merged since the last final release tag (see addBotEntries), once, on the release branch.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -89,6 +93,83 @@ export function releaseNotes(text, version) {
   return lines.slice(at + 1, end).join('\n').trim();
 }
 
+const BOT_AUTHORS = new Set(['dependabot[bot]', 'renovate[bot]']);
+
+/**
+ * The bot PRs in `git log --first-parent --format=%an%x1f%s%x1e`, newest first, as { number, title }.
+ * Only squash merges are recognised (the bot is the commit's author and the subject ends in " (#N)"),
+ * which is how every bot PR in this repository has been merged.
+ */
+export function botMerges(log) {
+  return log
+    .split('\x1e')
+    .map((record) => record.replace(/^\n+/, ''))
+    .flatMap((record) => {
+      const [author, subject = ''] = record.split('\x1f');
+      const m = BOT_AUTHORS.has(author) ? /^(.*\S)\s+\(#(\d+)\)\s*$/.exec(subject) : null;
+      return m ? [{ number: m[2], title: m[1] }] : [];
+    });
+}
+
+/**
+ * Add one "- title ([#N](url))" line per PR to the open section's "### Changed" list, after any hand-written
+ * entries (which are never moved), creating the list or the whole "Unreleased" section when missing. A PR whose
+ * "[#N](" is already in the file is skipped, so running this twice, or after a hand-written entry, adds nothing.
+ * The repository address comes from the "[Unreleased]: .../compare/..." link at the foot of the changelog.
+ * Returns the new text and the entries that were added.
+ */
+export function addBotEntries(text, prs) {
+  const fresh = prs.filter((p) => !text.includes(`[#${p.number}](`));
+  if (fresh.length === 0) return { text, added: [] };
+  const repo = /^\[Unreleased\]: (https:\/\/\S+?)\/compare\//m.exec(text)?.[1];
+  if (!repo) throw new Error('cannot work out the repository address: CHANGELOG.md has no "[Unreleased]: https://.../compare/..." link at the end');
+  const entries = fresh.map((p) => `- ${p.title} ([#${p.number}](${repo}/pull/${p.number}))`);
+
+  const crlf = text.includes('\r\n');
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const blank = (l) => (l ?? '').trim() === '';
+  const open = lines.findIndex((l) => /^## \[Unreleased\]\s*$/i.test(l));
+
+  if (open === -1) {
+    let first = lines.findIndex((l) => /^## /.test(l));
+    if (first === -1) first = lines.length;
+    lines.splice(first, 0, '## [Unreleased]', '', '### Changed', '', ...entries, '');
+  } else {
+    let end = lines.findIndex((l, i) => i > open && /^## /.test(l));
+    if (end === -1) end = lines.length;
+    const inSection = (re) => lines.findIndex((l, i) => i > open && i < end && re.test(l));
+    const changed = inSection(/^### Changed\s*$/);
+    if (changed !== -1) {
+      let stop = end;
+      for (let i = changed + 1; i < end; i++) {
+        if (/^### /.test(lines[i])) {
+          stop = i;
+          break;
+        }
+      }
+      while (stop - 1 > changed && blank(lines[stop - 1])) stop--;
+      lines.splice(stop, 0, ...(stop === changed + 1 ? [''] : []), ...entries);
+    } else {
+      // Keep a Changelog order: after "Added", before Fixed/Security/etc., else at the end of the section.
+      let at = -1;
+      for (let i = open + 1; i < end; i++) {
+        if (/^### /.test(lines[i]) && !/^### Added\s*$/.test(lines[i])) {
+          at = i;
+          break;
+        }
+      }
+      if (at === -1) {
+        at = end;
+        while (at - 1 > open && blank(lines[at - 1])) at--;
+      }
+      const block = ['### Changed', '', ...entries];
+      lines.splice(at, 0, ...(blank(lines[at - 1]) ? [] : ['']), ...block, ...(blank(lines[at]) ? [] : ['']));
+    }
+  }
+  const out = lines.join('\n');
+  return { text: crlf ? out.replace(/\n/g, '\r\n') : out, added: entries };
+}
+
 // ---- the command line ------------------------------------------------------------------------
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -115,6 +196,12 @@ function requireCleanMain({ pull }) {
   }
 }
 
+/** Bot PRs merged since the newest final-release tag (release candidates do not count), or in all of history if there is none. */
+function botMergesSinceLastRelease() {
+  const since = run('git', ['describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', '--exclude', '*-*', 'HEAD'], { quiet: true, allowFail: true });
+  return botMerges(git('log', '--first-parent', '--format=%an%x1f%s%x1e', since ? `${since}..HEAD` : 'HEAD'));
+}
+
 function prepare(version, { filesOnly }) {
   if (!filesOnly) {
     requireCleanMain({ pull: true });
@@ -135,11 +222,18 @@ function prepare(version, { filesOnly }) {
     run('cargo', ['update', '--workspace'], { quiet: true });
   }
   const files = ['Cargo.toml', 'Cargo.lock', 'ui/package.json', 'ui/package-lock.json'];
+  const original = read('CHANGELOG.md');
+  const { text: withBots, added } = addBotEntries(original, botMergesSinceLastRelease());
+  if (added.length) console.log(`Added ${added.length} Dependabot/Renovate PR(s) to the changelog:\n${added.map((a) => `  ${a}`).join('\n')}`);
+  let changelog = withBots;
   if (isPrerelease(version)) {
     console.log('Pre-release: the changelog is left open for the final version.');
   } else {
     const date = new Date().toISOString().slice(0, 10);
-    write('CHANGELOG.md', stampChangelog(read('CHANGELOG.md'), version, date));
+    changelog = stampChangelog(withBots, version, date);
+  }
+  if (changelog !== original) {
+    write('CHANGELOG.md', changelog);
     files.push('CHANGELOG.md');
   }
   if (filesOnly) return console.log(`Updated ${files.join(', ')} (no branch, commit or push: --files-only).`);
