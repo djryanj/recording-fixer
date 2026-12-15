@@ -1,4 +1,16 @@
 version: 2
+
+# Rust and npm updates arrive as ONE pull request. Tauri needs its crates and its npm packages on the same
+# major/minor (the CLI refuses to build otherwise), and Dependabot used to open them as separate PRs that
+# each failed CI alone (#45 + #40). Dependabot allows only one entry per ecosystem and directory, so the
+# pairing cannot be limited to the Tauri packages: both entries take everything ("*") into one group.
+# Major versions are not grouped (update-types), so they still get their own PRs.
+multi-ecosystem-groups:
+  rust-and-npm:
+    schedule:
+      interval: weekly
+    update-types: [minor, patch]
+
 updates:
   - package-ecosystem: github-actions
     # The second entry covers the local composite actions, which pin actions of their own.
@@ -10,15 +22,9 @@ updates:
         patterns: ["*"]
   - package-ecosystem: cargo
     directory: /
-    schedule:
-      interval: weekly
-    groups:
-      rust-minor-patch:
-        update-types: [minor, patch]
+    multi-ecosystem-group: rust-and-npm
+    patterns: ["*"]
   - package-ecosystem: npm
     directory: /ui
-    schedule:
-      interval: weekly
-    groups:
-      npm-minor-patch:
-        update-types: [minor, patch]
+    multi-ecosystem-group: rust-and-npm
+    patterns: ["*"]
