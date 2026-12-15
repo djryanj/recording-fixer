@@ -15,6 +15,13 @@ runs:
         $zip = Join-Path $env:RUNNER_TEMP 'asiosdk.zip'
         $out = Join-Path $env:RUNNER_TEMP 'asiosdk'
         Invoke-WebRequest -Uri 'https://www.steinberg.net/asiosdk' -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+        # That URL always serves the newest SDK, and the result is built into the shipped app, so a change
+        # (Steinberg released a new layout once without notice) must be a deliberate update, not a surprise.
+        # To update: download it, read what changed, then set this to `(Get-FileHash <zip> -Algorithm SHA256).Hash`.
+        # Taken from the download itself (Steinberg publishes no checksum), on 2026-12-14.
+        $expected = 'EF5C3D2D6CE0EE83ADFD90DAD9FC1C77A7E0E82E46218312FF610919503D8DA6'
+        $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+        if ($actual -ne $expected) { throw "The ASIO SDK download is not the version this build was checked against (SHA-256 $actual, expected $expected). If Steinberg released a new SDK, review it and update the hash in .github/actions/asio-sdk/action.yml." }
         New-Item -ItemType Directory -Force $out | Out-Null
         tar -xf $zip -C $out
         if ($LASTEXITCODE -ne 0) { throw 'could not unpack the ASIO SDK' }

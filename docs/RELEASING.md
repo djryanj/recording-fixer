@@ -4,7 +4,7 @@ How a release is made, how it is tested, and how to get it **signed**. For the m
 
 ## The steps
 
-1. `just prepare-release 0.1.0-rc.1` on a clean `main`: makes `release/v0.1.0-rc.1` with the versions bumped, pushed. (A final release also dates the changelog.)
+1. `just prepare-release 0.1.0-rc.1` on a clean `main`: makes `release/v0.1.0-rc.1` with the versions bumped, pushed. It adds a changelog line for each Dependabot PR merged since the last final release (bot PRs never edit the changelog themselves, so they cannot conflict), and a final release also dates the changelog. Check the Dependabot lines in the release PR.
 2. Open the PR, let CI pass, merge.
 3. `git checkout main && git pull`, then `just tag-release 0.1.0-rc.1`: tags `main` and pushes the tag.
 4. The **Release** workflow (`.github/workflows/release.yml`) starts from the tag:
