@@ -1,0 +1,36 @@
+name: Ruleset drift
+
+# .github/rulesets/main.json is only a record: GitHub never applies it, so the live ruleset can drift from it
+# without anyone noticing (it did, for seven weeks, and PRs sat at "Expected"). This compares the two.
+# See CONTRIBUTING.md, "Branch protection". It is not a required check and never blocks a PR.
+#
+# After a PR that changes the ruleset file merges, this run fails until someone applies the file. That is
+# the reminder.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/rulesets/**
+      - scripts/ruleset.mjs
+      - .github/workflows/ruleset-drift.yml
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Live ruleset matches the file
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The ruleset of a public repository is readable with the workflow's own token; no extra secret.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ruleset.mjs check
