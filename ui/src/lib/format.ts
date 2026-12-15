@@ -54,3 +54,16 @@ export function parseTime(text: string): number | null {
   if (nums.slice(1).some((n) => n >= 60)) return null;
   return nums.reduce((acc, n) => acc * 60 + n, 0);
 }
+
+/**
+ * Time left for a job that has done `done` of `total` in `elapsedMs`, as "about 2 min left".
+ * Empty until there is enough progress to say anything useful (an early guess jumps around).
+ */
+export function formatEta(done: number, total: number, elapsedMs: number): string {
+  if (!(total > 0) || !(done > 0) || done >= total || elapsedMs < 1500 || done / total < 0.02) return '';
+  const secs = Math.ceil((elapsedMs / 1000) * ((total - done) / done));
+  if (secs < 5) return 'a few seconds left';
+  if (secs < 60) return `about ${Math.ceil(secs / 5) * 5} s left`;
+  const mins = Math.ceil(secs / 60);
+  return mins < 60 ? `about ${mins} min left` : `about ${Math.floor(mins / 60)} h ${mins % 60} min left`;
+}

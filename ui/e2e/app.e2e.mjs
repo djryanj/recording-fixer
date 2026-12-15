@@ -134,6 +134,13 @@ async function clearSelection() {
   if (/selected/.test(await bodyText())) await all.click();
 }
 
+/** Wait for the export dialog to report a result, then close it (it blocks the window until then). */
+async function untilExported(re, ms) {
+  await untilText(re, ms);
+  await clickXp("//div[@aria-label='Export']//button[normalize-space()='Close']");
+  await driver.wait(async () => (await driver.findElements(By.xpath("//div[@aria-label='Export']"))).length === 0, 5000);
+}
+
 /** Clear old toasts, so a wait for \"Exported ...\" cannot be satisfied by an earlier test's message. */
 async function dismissToasts() {
   for (const b of await driver.findElements(By.xpath("//div[contains(@class,'toast')]//button[@aria-label='Dismiss']"))) {
@@ -287,7 +294,7 @@ describe('the real app', () => {
     await untilText(/0:05/); // 2 s + 3 s
 
     await clickXp("//div[@aria-label='Editor']" + XP.button('Export'));
-    await untilText(/Exported Good One \(combined\)\.aif/i, 20000);
+    await untilExported(/Exported Good One \(combined\)\.aif/i, 20000);
     const out = join(work, 'Good One (combined).aif');
     const h = readAiff(out);
     assert.equal(h.frames, 5 * RATE);
@@ -451,7 +458,7 @@ describe('the real app', () => {
     await (await find("//input[@aria-label='Fade out (seconds)']")).sendKeys('1');
     const before = new Set(dirFiles());
     await clickXp("//div[@aria-label='Editor']" + XP.button('Export'));
-    await untilText(/Exported .*\.aif/i, 20000);
+    await untilExported(/Exported .*\.aif/i, 20000);
 
     // The editor remembers the last file name template, so find the new file by what appeared.
     const added = dirFiles().filter((f) => !before.has(f) && f.endsWith('.aif'));
@@ -480,7 +487,7 @@ describe('the real app', () => {
     await name.sendKeys('{name} tagged');
     await (await find("//input[@id='tag-artist']")).sendKeys('E2E Artist');
     await clickXp("//div[@aria-label='Editor']" + XP.button('Export'));
-    await untilText(/Exported Good One tagged\.mp3/i, 30000);
+    await untilExported(/Exported Good One tagged\.mp3/i, 30000);
     const mp3 = readFileSync(join(work, 'Good One tagged.mp3'));
     assert.ok(mp3.length > 5000);
     assert.equal(mp3.subarray(0, 3).toString('latin1'), 'ID3', 'starts with an ID3 tag');
@@ -529,7 +536,7 @@ describe('the real app', () => {
     await untilText(/Playing with it on: the recording measures/i, 20000);
     const before = new Set(dirFiles());
     await clickXp("//div[@aria-label='Editor']" + XP.button('Export'));
-    await untilText(/Exported .*\.aif\. Loudness -(19\.[89]|20\.[0-2]) LUFS/i, 30000);
+    await untilExported(/Exported .*\.aif\. Loudness -(19\.[89]|20\.[0-2]) LUFS/i, 30000);
 
     const added = dirFiles().filter((f) => !before.has(f) && f.endsWith('.aif'));
     assert.equal(added.length, 1, `exactly one new .aif (got ${added.join(', ')})`);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeFormat, formatDuration, formatPrecise, formatRate, formatSize, meterPercent, parseTime } from './format';
+import { describeFormat, formatDuration, formatEta, formatPrecise, formatRate, formatSize, meterPercent, parseTime } from './format';
 
 describe('formatDuration', () => {
   it('uses m:ss under an hour and h:mm:ss above', () => {
@@ -74,5 +74,22 @@ describe('parseTime', () => {
     expect(parseTime('-5')).toBeNull();
     expect(parseTime('1:2:3:4')).toBeNull();
     expect(parseTime('1:75')).toBeNull();
+  });
+});
+
+describe('formatEta', () => {
+  it('says nothing until there is enough progress to estimate from', () => {
+    expect(formatEta(0, 100, 5000)).toBe('');
+    expect(formatEta(1, 100, 5000)).toBe('');
+    expect(formatEta(50, 100, 500)).toBe('');
+    expect(formatEta(100, 100, 9000)).toBe('');
+    expect(formatEta(5, 0, 9000)).toBe('');
+  });
+  it('extrapolates from the speed so far', () => {
+    expect(formatEta(50, 100, 10_000)).toBe('about 10 s left');
+    expect(formatEta(10, 100, 60_000)).toBe('about 9 min left');
+    expect(formatEta(1, 3, 60_000)).toBe('about 2 min left');
+    expect(formatEta(10, 100, 3_600_000)).toBe('about 9 h 0 min left');
+    expect(formatEta(99, 100, 9900)).toBe('a few seconds left');
   });
 });

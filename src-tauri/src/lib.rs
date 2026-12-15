@@ -1255,10 +1255,16 @@ fn audio_state(pb: State<'_, Arc<Playback>>) -> PlaybackState {
 
 #[tauri::command]
 fn reveal_in_folder(path: String) -> Result<(), String> {
+    // Explorer parses its own command line: `/select,"path"` must reach it verbatim. Rust would quote
+    // the whole argument when the path has a space (so Explorer fell back to Documents), and
+    // Explorer also needs backslashes, which the export folder may not use.
     #[cfg(windows)]
-    let result = std::process::Command::new("explorer")
-        .arg(format!("/select,{path}"))
-        .spawn();
+    let result = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer")
+            .raw_arg(format!("/select,\"{}\"", path.replace('/', "\\")))
+            .spawn()
+    };
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open")
         .args(["-R", &path])
