@@ -51,7 +51,7 @@ If a test fails, ask whether the app or the test is wrong. Both happen.
 ## Commits and pull requests
 
 - Small, focused commits with a message that says why.
-- User-visible changes get a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md). Dependabot PRs get theirs automatically (a maintainer can re-run it by commenting `/auto-changelog`).
+- User-visible changes get a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md). Dependabot PRs touch no changelog (every one would edit the same line and conflict with the rest); `just prepare-release` adds a line for each one merged since the last release.
 - Docs-only PRs skip the build jobs; the required check is the single "CI result".
 - One topic per PR. Include how you tested it and, for UI changes, a screenshot.
 - Say which platform you tested on. Do not claim macOS behaviour works unless CI or a Mac confirmed it.
@@ -60,7 +60,7 @@ If a test fails, ask whether the app or the test is wrong. Both happen.
 
 Maintainers only. The version lives in `[workspace.package]` in the root `Cargo.toml` (`ui/package.json` is kept equal), and releases are tags named `vX.Y.Z` (or `vX.Y.Z-rc.N` for a candidate).
 
-1. From a clean, up-to-date `main`: `just prepare-release 0.1.0-rc.1`. This creates `release/v0.1.0-rc.1`, bumps `Cargo.toml`, `Cargo.lock`, `ui/package.json` and `ui/package-lock.json`, commits and pushes. For a **final** release it also dates the changelog's open section and leaves a fresh `Unreleased` above it (a pre-release leaves the changelog open, so the final version collects everything the candidates did).
+1. From a clean, up-to-date `main`: `just prepare-release 0.1.0-rc.1`. This creates `release/v0.1.0-rc.1`, bumps `Cargo.toml`, `Cargo.lock`, `ui/package.json` and `ui/package-lock.json`, commits and pushes. It first adds a changelog line for every Dependabot PR merged since the last final release tag (skipping any already listed), then, for a **final** release, dates the changelog's open section and leaves a fresh `Unreleased` above it (a pre-release leaves the changelog open, so the final version collects everything the candidates did).
 2. Open a PR from that branch into `main`, let CI pass, merge it.
 3. `git checkout main && git pull`, then `just tag-release 0.1.0-rc.1`. It refuses unless `main` is clean and matches `origin/main`, the versions match, and (for a final release) the changelog has the dated heading; then it tags and pushes the tag.
 
