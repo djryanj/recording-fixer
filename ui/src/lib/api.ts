@@ -73,6 +73,8 @@ export interface Metadata {
   date: string;
   comment: string;
   track: string;
+  /** Path of a JPEG or PNG to embed as cover art (MP3 and AAC). Not a template. */
+  cover?: string | null;
 }
 
 export const emptyMetadata = (): Metadata => ({ title: '', artist: '', album: '', album_artist: '', genre: '', date: '', comment: '', track: '' });
@@ -232,6 +234,8 @@ export const api = {
   /** Short-term loudness in LUFS as `width` columns across frames [start, end) of one recording. Empty if not measured yet. */
   getLoudness: async (path: string, start: number, end: number, width: number) => new Float32Array(await invoke<ArrayBuffer>('get_loudness', { path, start, end, width })),
   cancelJob: () => invoke<void>('cancel_job'),
+  /** Checks a cover image (JPEG or PNG, at most 8 MB) and returns its bytes; rejects with the reason. */
+  coverPreview: async (path: string) => new Uint8Array(await invoke<ArrayBuffer>('cover_preview', { path })),
   reveal: (path: string) => invoke<void>('reveal_in_folder', { path }),
   onLoudnessProgress: (fn: (p: PeaksProgress) => void) => listen<PeaksProgress>('loudness-progress', (e) => fn(e.payload)),
   onPeaksProgress: (fn: (p: PeaksProgress) => void) => listen<PeaksProgress>('peaks-progress', (e) => fn(e.payload)),

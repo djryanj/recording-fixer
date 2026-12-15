@@ -448,6 +448,65 @@ describe('exporting', () => {
     expect(req.jobs.every((j) => j.clips.length === 1)).toBe(true);
   });
 
+  describe('cover art', () => {
+    beforeEach(() => {
+      URL.createObjectURL = vi.fn(() => 'blob:cover');
+      URL.revokeObjectURL = vi.fn();
+    });
+    const toMp3 = async (u: ReturnType<typeof user>) => {
+      await u.click(screen.getByRole('radio', { name: /MP3/ }));
+      await u.click(screen.getByRole('tab', { name: /Name, folder/ }));
+    };
+
+    it('is chosen in the tags tab, previewed, and sent with every job', async () => {
+      const u = user();
+      const { onstart } = mount([one, two]);
+      h.open.mockResolvedValueOnce('C:/art/cover.jpg');
+      await toMp3(u);
+      await u.click(screen.getByRole('button', { name: 'Choose image…' }));
+      expect(await screen.findByAltText('Cover art preview')).toBeInTheDocument();
+      expect(screen.getByText('cover.jpg')).toBeInTheDocument();
+      expect(backend.of('cover_preview')).toEqual([{ path: 'C:/art/cover.jpg' }]);
+      await u.click(screen.getByRole('button', { name: 'Export' }));
+      expect(onstart.mock.calls[0][0].jobs[0].metadata.cover).toBe('C:/art/cover.jpg');
+    });
+
+    it('can be removed again, and is not remembered for the next export', async () => {
+      const u = user();
+      const { onstart } = mount([one]);
+      h.open.mockResolvedValueOnce('C:/art/cover.png');
+      await toMp3(u);
+      await u.click(screen.getByRole('button', { name: 'Choose image…' }));
+      await u.click(await screen.findByRole('button', { name: 'Remove' }));
+      expect(screen.queryByAltText('Cover art preview')).not.toBeInTheDocument();
+      await u.click(screen.getByRole('button', { name: 'Export' }));
+      expect(onstart.mock.calls[0][0].jobs[0].metadata.cover).toBeNull();
+      expect(localStorage.getItem('exportSettings.v1') ?? '').not.toContain('cover');
+    });
+
+    it('a rejected image is reported and not used', async () => {
+      const u = user();
+      const { onstart } = mount([one]);
+      backend.fail('cover_preview', 'c.gif: only JPEG and PNG images can be used as cover art');
+      h.open.mockResolvedValueOnce('C:/art/c.gif');
+      await toMp3(u);
+      await u.click(screen.getByRole('button', { name: 'Choose image…' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/only JPEG and PNG/);
+      await u.click(screen.getByRole('button', { name: 'Export' }));
+      expect(onstart.mock.calls[0][0].jobs[0].metadata.cover).toBeNull();
+    });
+
+    it('is not offered, and not sent, for AIFF', async () => {
+      const u = user();
+      const { onstart } = mount([one]);
+      await u.click(screen.getByRole('radio', { name: /AIFF/ }));
+      await u.click(screen.getByRole('tab', { name: /Name, folder/ }));
+      expect(screen.queryByRole('button', { name: /Choose image/ })).not.toBeInTheDocument();
+      await u.click(screen.getByRole('button', { name: 'Export' }));
+      expect(onstart.mock.calls[0][0].jobs[0].metadata.cover ?? null).toBeNull();
+    });
+  });
+
   it('an unknown placeholder blocks the export and says which', async () => {
     const u = user();
     mount([one]);

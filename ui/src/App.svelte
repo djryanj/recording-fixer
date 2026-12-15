@@ -5,7 +5,7 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   import { audio } from './lib/audio.svelte';
   import AudioSettings from './lib/AudioSettings.svelte';
   import Editor, { type ExportRequest } from './lib/Editor.svelte';
-  import { describeFormat, formatDuration, formatEta, formatSize } from './lib/format';
+  import { describeFormat, exportStep, formatDuration, formatEta, formatSize } from './lib/format';
   import {
     canExport,
     canRepair,
@@ -58,6 +58,8 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   /** The export in progress (or just finished). While set, a dialog blocks the rest of the window. */
   type ExportRun = {
     count: number;
+    /** Whether loudness processing is on: the export then has three steps instead of one. */
+    loudness: boolean;
     index: number;
     name: string;
     startedAt: number;
@@ -245,7 +247,7 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
 
   async function doExport(req: ExportRequest) {
     showEditor = false;
-    exportRun = { count: req.jobs.length, index: 0, name: '', startedAt: Date.now(), finished: false, results: [] };
+    exportRun = { count: req.jobs.length, loudness: req.loudness != null, index: 0, name: '', startedAt: Date.now(), finished: false, results: [] };
     for (const [i, job] of req.jobs.entries()) {
       exportRun.index = i;
       exportRun.name = job.stem;
@@ -523,15 +525,16 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
         {#if !run.finished}
           <h2>Exporting{run.count > 1 ? ` file ${run.index + 1} of ${run.count}` : ''}…</h2>
           <p class="muted name">{run.name}</p>
+          {@const st = exportStep(progress?.label ?? '', run.loudness)}
           <div class="export-progress">
-            <span class="label">{progress?.label ?? 'Starting…'}</span>
+            <span class="label">{st.of > 1 ? `Step ${st.step} of ${st.of}: ` : ''}{progress?.label ?? 'Starting…'}</span>
             <progress max="100" value={progress && progress.total ? (progress.done / progress.total) * 100 : undefined}></progress>
             <span class="muted eta">
               {#if progress && progress.total}{Math.floor((progress.done / progress.total) * 100)}%{/if}
               {formatEta(progress?.done ?? 0, progress?.total ?? 0, Date.now() - phase.since)}
             </span>
           </div>
-          <p class="muted">Please wait: the window is locked until the export is finished or cancelled.</p>
+          <p class="muted">Please wait…</p>
           <div class="actions"><button onclick={api.cancelJob}>Cancel</button></div>
         {:else}
           <h2>{run.results.some((r) => !r.ok) ? (shown.length ? 'Export finished with problems' : 'Export failed') : 'Export finished'}</h2>

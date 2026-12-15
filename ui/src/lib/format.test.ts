@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeFormat, formatDuration, formatEta, formatPrecise, formatRate, formatSize, meterPercent, parseTime } from './format';
+import { describeFormat, formatDuration, exportStep, formatEta, formatPrecise, formatRate, formatSize, imageType, meterPercent, parseTime } from './format';
 
 describe('formatDuration', () => {
   it('uses m:ss under an hour and h:mm:ss above', () => {
@@ -91,5 +91,25 @@ describe('formatEta', () => {
     expect(formatEta(1, 3, 60_000)).toBe('about 2 min left');
     expect(formatEta(10, 100, 3_600_000)).toBe('about 9 h 0 min left');
     expect(formatEta(99, 100, 9900)).toBe('a few seconds left');
+  });
+});
+
+describe('imageType', () => {
+  it('recognises JPEG and PNG by content and nothing else', () => {
+    expect(imageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
+    expect(imageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))).toBe('image/png');
+    expect(imageType(new Uint8Array([0x47, 0x49, 0x46, 0x38]))).toBeNull();
+    expect(imageType(new Uint8Array([]))).toBeNull();
+  });
+});
+
+describe('exportStep', () => {
+  it('is a single step without loudness processing', () => {
+    expect(exportStep('Exporting a.mp3', false)).toEqual({ step: 1, of: 1 });
+  });
+  it('is measuring, checking, then writing with it', () => {
+    expect(exportStep('Measuring loudness of a', true)).toEqual({ step: 1, of: 3 });
+    expect(exportStep('Checking the loudness result for a', true)).toEqual({ step: 2, of: 3 });
+    expect(exportStep('Exporting a.mp3', true)).toEqual({ step: 3, of: 3 });
   });
 });

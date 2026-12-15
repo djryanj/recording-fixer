@@ -199,6 +199,8 @@ export function installBackend(invoke: Mock, cfg: BackendConfig = {}): Backend {
         return out.buffer;
       }
       case 'cancel_job':
+      case 'cover_preview':
+        return new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer;
       case 'reveal_in_folder':
         return null;
       default:

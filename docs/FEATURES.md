@@ -12,7 +12,7 @@ Priority: **P0** = MVP, **P1** = v1.0, **P2** = later, **S** = stretch.
 
 **Not done yet (from the P0 list):** bundling an LGPL ffmpeg sidecar; Windows/macOS CI; scan progress streaming (the scan is one call, fast because it reads headers only); external-drive `_Serato_` discovery. The macOS path is untested on a Mac.
 
-**Not done (P1+):** fades in the playback preview, crossfades between clips, loop regions, device-latency compensation of the playhead, resampling for mixed rates, Apple AAC on macOS outside ffmpeg's `aac_at`, per-recording cover art, loudness normalisation, spectrogram.
+**Not done (P1+):** fades in the playback preview, crossfades between clips, loop regions, device-latency compensation of the playhead, resampling for mixed rates, Apple AAC on macOS outside ffmpeg's `aac_at`, cover art per recording (one cover per export works), loudness normalisation, spectrogram.
 
 Legend: items below are the full plan, not what is built.
 

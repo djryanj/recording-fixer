@@ -135,6 +135,7 @@ Two more tabs: [Loudness](#loudness) and [Fades](#fades), described below.
 - **File name**: a template such as `{date} {time} - {name}`. The placeholders are `{name}` `{date}` `{time}` `{clock}` `{datetime}` `{year}` `{n}` `{n2}` `{count}` `{ext}` `{quality}`. Date and time come from the recording itself, not from today. The preview below shows the result for each file. The same placeholders work in the tag fields.
 - **Folder** to save into (it defaults to the recording's folder). Existing files are never overwritten: a number is added to the name instead.
 - **Tags** (MP3 and AAC): title, artist, album, album artist, genre, date, track and comment.
+- **Cover art** (MP3 and AAC): choose a JPEG or PNG (up to 8 MB) and it is embedded as is, as the front cover, in every file of that export. It is not remembered for the next export, since it belongs to one album or set. AIFF has no standard place for cover art, so it is not offered there.
 
 Progress is shown at the bottom of the window, with **Cancel**. A cancelled or failed export leaves no half-written file behind. When it finishes there is a **Show** button that opens the folder.
 

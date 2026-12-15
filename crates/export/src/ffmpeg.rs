@@ -133,6 +133,40 @@ fn metadata_args(m: &Metadata) -> Vec<String> {
         .collect()
 }
 
+/// The cover as a second input plus the stream mapping, or `-vn` when there is none.
+/// The picture is copied untouched and marked as an attached picture (MP3 APIC / MP4 covr).
+fn cover_input(spec: &ExportSpec) -> Vec<String> {
+    let Some(cover) = &spec.metadata.cover else {
+        return vec!["-vn".into()];
+    };
+    let mut a: Vec<String> = ["-i".into(), cover.to_string_lossy().into_owned()].into();
+    a.extend(
+        [
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c:v",
+            "copy",
+            "-disposition:v:0",
+            "attached_pic",
+        ]
+        .map(String::from),
+    );
+    if matches!(spec.codec, Codec::Mp3(_)) {
+        a.extend(
+            [
+                "-metadata:s:v",
+                "title=Album cover",
+                "-metadata:s:v",
+                "comment=Cover (front)",
+            ]
+            .map(String::from),
+        );
+    }
+    a
+}
+
 fn finish(mut a: Vec<String>, spec: &ExportSpec) -> Vec<OsString> {
     a.extend(metadata_args(&spec.metadata));
     let mut out: Vec<OsString> = a.into_iter().map(OsString::from).collect();
@@ -152,8 +186,8 @@ pub fn build_args(spec: &ExportSpec) -> Vec<OsString> {
         spec.format.channels.to_string(),
         "-i".into(),
         "pipe:0".into(),
-        "-vn".into(),
     ]);
+    a.extend(cover_input(spec));
     match &spec.codec {
         Codec::Mp3(o) => {
             a.extend(["-c:a".into(), "libmp3lame".into()]);
@@ -192,20 +226,9 @@ pub fn build_mux_args(spec: &ExportSpec, delay_frames: u32) -> Vec<OsString> {
         let secs = f64::from(delay_frames) / spec.format.sample_rate;
         a.extend(["-itsoffset".to_string(), format!("-{secs:.7}")]);
     }
-    a.extend(
-        [
-            "-f",
-            "aac",
-            "-i",
-            "pipe:0",
-            "-vn",
-            "-c:a",
-            "copy",
-            "-movflags",
-            "+faststart",
-        ]
-        .map(String::from),
-    );
+    a.extend(["-f", "aac", "-i", "pipe:0"].map(String::from));
+    a.extend(cover_input(spec));
+    a.extend(["-c:a", "copy", "-movflags", "+faststart"].map(String::from));
     finish(a, spec)
 }
 
@@ -282,6 +305,9 @@ pub fn run(
     total_bytes: u64,
     progress: Progress,
 ) -> Result<()> {
+    if let Some(c) = &spec.metadata.cover {
+        crate::cover::check(c)?;
+    }
     if let Codec::Aac { encoder, mode } = &spec.codec {
         if encoder == APPLE_ENCODER {
             return run_apple(ffmpeg, spec, mode, source, total_bytes, progress);
@@ -475,6 +501,51 @@ mod tests {
         assert!(has_pair(&a, "-metadata", "title=My Set"));
         assert!(has_pair(&a, "-metadata", "artist=DJ") && has_pair(&a, "-metadata", "genre=House"));
         assert!(!a.iter().any(|x| x.starts_with("album=")));
+    }
+
+    #[test]
+    fn without_cover_art_the_picture_stream_is_dropped() {
+        let a = strings(&spec(mp3(Mp3Mode::Cbr(192))));
+        assert!(a.contains(&"-vn".to_string()) && !a.contains(&"1:v".to_string()));
+    }
+
+    #[test]
+    fn cover_art_is_a_second_input_copied_as_an_attached_picture() {
+        for codec in [mp3(Mp3Mode::Cbr(192)), aac("aac", AacMode::Cbr(192))] {
+            let mut s = spec(codec);
+            s.metadata.cover = Some("art/cover.jpg".into());
+            let a = strings(&s);
+            assert!(!a.contains(&"-vn".to_string()));
+            let pipe = a.iter().position(|x| x == "pipe:0").unwrap();
+            let cover = a.iter().position(|x| x == "art/cover.jpg").unwrap();
+            assert_eq!(
+                cover,
+                pipe + 2,
+                "the cover is the input right after the audio"
+            );
+            assert_eq!(a[cover - 1], "-i");
+            assert!(has_pair(&a, "-map", "0:a") && has_pair(&a, "-map", "1:v"));
+            assert!(
+                has_pair(&a, "-c:v", "copy") && has_pair(&a, "-disposition:v:0", "attached_pic")
+            );
+        }
+    }
+
+    #[test]
+    fn mp3_cover_gets_a_description_and_the_mux_path_attaches_it_too() {
+        let mut s = spec(mp3(Mp3Mode::Cbr(192)));
+        s.metadata.cover = Some("c.png".into());
+        assert!(has_pair(&strings(&s), "-metadata:s:v", "title=Album cover"));
+        let mut s = spec(aac(APPLE_ENCODER, AacMode::Cbr(256)));
+        s.metadata.cover = Some("c.png".into());
+        let a: Vec<String> = build_mux_args(&s, 2112)
+            .iter()
+            .map(|x| x.to_string_lossy().into_owned())
+            .collect();
+        assert!(has_pair(&a, "-map", "1:v") && has_pair(&a, "-c:a", "copy"));
+        let offset = a.iter().position(|x| x == "-itsoffset").unwrap();
+        let cover = a.iter().position(|x| x == "c.png").unwrap();
+        assert!(offset < a.iter().position(|x| x == "pipe:0").unwrap() && cover > offset);
     }
 
     #[test]
@@ -818,6 +889,116 @@ mod tests {
         let d = duration(&probe, &out);
         assert!((d - 2.0).abs() < 0.15, "{kind}: duration {d}");
         Some((dir, out, probe))
+    }
+
+    /// A small solid-colour picture made by ffmpeg itself (`ext` picks JPEG or PNG).
+    fn make_cover(ffmpeg: &Path, dir: &Path, ext: &str) -> PathBuf {
+        let p = dir.join(format!("cover.{ext}"));
+        let st = Command::new(ffmpeg)
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red:s=96x96",
+                "-frames:v",
+                "1",
+            ])
+            .arg(&p)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        p
+    }
+
+    #[test]
+    fn embeds_cover_art_in_mp3_and_aac_without_disturbing_the_audio() {
+        let Some((ffmpeg, probe)) = tools() else {
+            return eprintln!("skipping: ffmpeg not found");
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("in.aif");
+        fs::write(&src, fixtures::healthy(Spec::cd(44100 * 2), 1)).unwrap();
+        let plan = edit_core::plan(&[Clip::whole(&src)]).unwrap();
+        let e = probe_encoders(&ffmpeg).unwrap();
+        for (codec, ext, art) in [
+            (mp3(Mp3Mode::Cbr(192)), "mp3", "jpg"),
+            (mp3(Mp3Mode::Cbr(192)), "mp3", "png"),
+            (aac("aac", AacMode::Cbr(192)), "m4a", "jpg"),
+            (aac("aac", AacMode::Cbr(192)), "m4a", "png"),
+        ] {
+            if matches!(&codec, Codec::Aac { .. }) && !e.has("aac") {
+                continue;
+            }
+            let out = dir.path().join(format!("out-{art}.{ext}"));
+            let spec = ExportSpec {
+                format: plan.format.clone(),
+                codec,
+                output: out.clone(),
+                metadata: Metadata {
+                    title: "With Art".into(),
+                    cover: Some(make_cover(&ffmpeg, dir.path(), art)),
+                    ..Default::default()
+                },
+            };
+            run(
+                &ffmpeg,
+                &spec,
+                &mut plan.reader(),
+                plan.total_bytes(),
+                &mut |_, _| true,
+            )
+            .unwrap_or_else(|e| panic!("{ext}/{art}: {e}"));
+            let streams = probe_field(&probe, &out, "stream=codec_name,codec_type");
+            assert!(
+                streams.contains("video") && streams.contains("audio"),
+                "{ext}/{art}: {streams}"
+            );
+            assert_eq!(
+                probe_field(&probe, &out, "stream_disposition=attached_pic")
+                    .lines()
+                    .filter(|l| *l == "1")
+                    .count(),
+                1,
+                "{ext}/{art}: one attached picture"
+            );
+            let d = duration(&probe, &out);
+            assert!((d - 2.0).abs() < 0.15, "{ext}/{art}: duration {d}");
+            assert_eq!(tag(&probe, &out, "title"), "With Art");
+        }
+    }
+
+    #[test]
+    fn a_bad_cover_stops_the_export_before_ffmpeg_runs() {
+        let Some((ffmpeg, _)) = tools() else {
+            return eprintln!("skipping: ffmpeg not found");
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("c.jpg");
+        fs::write(&bad, b"not a picture").unwrap();
+        let src = dir.path().join("in.aif");
+        fs::write(&src, fixtures::healthy(Spec::cd(4410), 1)).unwrap();
+        let plan = edit_core::plan(&[Clip::whole(&src)]).unwrap();
+        let out = dir.path().join("o.mp3");
+        let spec = ExportSpec {
+            format: plan.format.clone(),
+            codec: mp3(Mp3Mode::Cbr(128)),
+            output: out.clone(),
+            metadata: Metadata {
+                cover: Some(bad),
+                ..Default::default()
+            },
+        };
+        let r = run(
+            &ffmpeg,
+            &spec,
+            &mut plan.reader(),
+            plan.total_bytes(),
+            &mut |_, _| true,
+        );
+        assert!(matches!(r, Err(Error::Cover(_))), "{r:?}");
+        assert!(!out.exists());
     }
 
     #[test]

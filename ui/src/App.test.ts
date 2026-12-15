@@ -243,6 +243,10 @@ describe('exporting from the list', () => {
     await u.click(within(editor).getByRole('button', { name: 'Export' }));
     const dlg = await screen.findByRole('dialog', { name: 'Export' });
     expect(dlg).toHaveTextContent('Exporting');
+    h.events['job-progress']({ payload: { label: 'Exporting Mix.mp3', done: 25, total: 100 } });
+    expect(await within(dlg).findByText('Exporting Mix.mp3')).toBeInTheDocument();
+    expect(dlg).toHaveTextContent('Please wait…');
+    expect(dlg).not.toHaveTextContent(/locked|Step 1 of/); // a plain export is one step, so no step line
     expect(within(dlg).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(within(dlg).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Editor' })).not.toBeInTheDocument();

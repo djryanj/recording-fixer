@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Cover art for MP3 and AAC exports: choose a JPEG or PNG in the Name, folder & tags tab and it is embedded as the front cover. It is copied as is, checked first (type and size), and not remembered between exports.
+
 ### Changed
 
 - Clicking the waveform or ruler in the editor now puts the playhead there instead of starting playback, so you can split or trim at that point; playback that is already running carries on from the new spot.
