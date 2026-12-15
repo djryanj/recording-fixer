@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-15
+
+### Changed
+
+- chore(deps): bump the actions group across 1 directory with 2 updates ([#39](https://github.com/djryanj/recording-fixer/pull/39))
+- chore(deps): bump the rust-and-npm group in /ui with 8 updates ([#49](https://github.com/djryanj/recording-fixer/pull/49))
+
 ## [0.1.0] - 2026-11-28
 
 First public version.
@@ -50,5 +57,6 @@ First public version.
 - Preview playback does not include fades.
 - Installers, bundled ffmpeg and code signing are not set up yet.
 
-[Unreleased]: https://github.com/djryanj/recording-fixer/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/djryanj/recording-fixer/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/djryanj/recording-fixer/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/djryanj/recording-fixer/releases/tag/v0.1.0
