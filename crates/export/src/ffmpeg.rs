@@ -904,11 +904,18 @@ mod tests {
                 "color=c=red:s=96x96",
                 "-frames:v",
                 "1",
+                // Recent ffmpeg refuses limited-range YUV (the colour source's default) in a JPEG.
+                "-strict",
+                "unofficial",
             ])
             .arg(&p)
-            .status()
+            .output()
             .unwrap();
-        assert!(st.success());
+        assert!(
+            st.status.success(),
+            "making a test cover: {}",
+            String::from_utf8_lossy(&st.stderr)
+        );
         p
     }
 
