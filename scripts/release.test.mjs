@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cargoVersion, isPrerelease, releaseNotes, SEMVER, setCargoVersion, stampChangelog } from './release.mjs';
+import { addBotEntries, botMerges, cargoVersion, isPrerelease, releaseNotes, SEMVER, setCargoVersion, stampChangelog } from './release.mjs';
 
 const CARGO = `[workspace]
 members = ["a"]
@@ -108,5 +108,98 @@ describe('release notes', () => {
 
   it('is empty rather than wrong when there is no changelog section', () => {
     assert.equal(releaseNotes('# Changelog\n', '1.0.0'), '');
+  });
+});
+
+describe('bot merges in the git log', () => {
+  const rec = (author, subject) => `${author}\x1f${subject}\x1e\n`;
+
+  it('picks squash merges authored by a bot, newest first, with the PR number split off the title', () => {
+    const log =
+      rec('dependabot[bot]', 'chore(deps): bump ringbuf from 0.5.3 to 0.6.0 (#21)') +
+      rec('djryanj', 'fix(ci): a human change (#33)') +
+      rec('dependabot[bot]', 'chore(deps): bump the actions group across 1 directory with 2 updates (#29)');
+    assert.deepEqual(botMerges(log), [
+      { number: '21', title: 'chore(deps): bump ringbuf from 0.5.3 to 0.6.0' },
+      { number: '29', title: 'chore(deps): bump the actions group across 1 directory with 2 updates' },
+    ]);
+  });
+
+  it('ignores a bot commit with no PR number, and an empty log', () => {
+    assert.deepEqual(botMerges(rec('dependabot[bot]', 'chore(deps): direct push')), []);
+    assert.deepEqual(botMerges(''), []);
+  });
+});
+
+describe('adding bot entries to the changelog', () => {
+  const URL = 'https://github.com/o/r';
+  const footer = `\n[Unreleased]: ${URL}/compare/v0.1.0...HEAD\n[0.1.0]: ${URL}/releases/tag/v0.1.0\n`;
+  const prs = [
+    { number: '41', title: 'chore(deps): bump a' },
+    { number: '40', title: 'chore(deps): bump b' },
+  ];
+  const line = (n, t) => `- ${t} ([#${n}](${URL}/pull/${n}))`;
+  const both = `${line(41, 'chore(deps): bump a')}\n${line(40, 'chore(deps): bump b')}`;
+
+  it('fills an empty Unreleased section with a Changed list', () => {
+    const { text, added } = addBotEntries(`# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\n- Old.\n${footer}`, prs);
+    assert.ok(text.includes(`## [Unreleased]\n\n### Changed\n\n${both}\n\n## [0.1.0] - 2026-01-01`), text);
+    assert.equal(added.length, 2);
+  });
+
+  it('appends after hand-written Changed entries, including multi-line bullets, and never moves them', () => {
+    const src = `# Changelog\n\n## [Unreleased]\n\n### Changed\n\n- Hand written\n  continued here.\n\n### Fixed\n\n- A fix.\n\n## [0.1.0] - 2026-01-01\n${footer}`;
+    const { text } = addBotEntries(src, prs);
+    assert.ok(text.includes(`- Hand written\n  continued here.\n${both}\n\n### Fixed\n\n- A fix.\n\n## [0.1.0]`), text);
+  });
+
+  it('creates Changed after Added and before Fixed, in Keep a Changelog order', () => {
+    const src = `# Changelog\n\n## [Unreleased]\n\n### Added\n\n- New.\n\n### Fixed\n\n- A fix.\n\n## [0.1.0] - 2026-01-01\n${footer}`;
+    const { text } = addBotEntries(src, prs);
+    assert.ok(text.includes(`### Added\n\n- New.\n\n### Changed\n\n${both}\n\n### Fixed\n\n- A fix.`), text);
+  });
+
+  it('puts Changed at the end of a section that only has Added', () => {
+    const src = `# Changelog\n\n## [Unreleased]\n\n### Added\n\n- New.\n\n## [0.1.0] - 2026-01-01\n${footer}`;
+    const { text } = addBotEntries(src, prs);
+    assert.ok(text.includes(`### Added\n\n- New.\n\n### Changed\n\n${both}\n\n## [0.1.0]`), text);
+  });
+
+  it('opens an Unreleased section when there is none', () => {
+    const { text } = addBotEntries(`# Changelog\n\nIntro.\n\n## [0.1.0] - 2026-01-01\n\n- Old.\n${footer}`, prs);
+    assert.ok(text.includes(`Intro.\n\n## [Unreleased]\n\n### Changed\n\n${both}\n\n## [0.1.0]`), text);
+  });
+
+  it('skips PRs that are already listed (so a re-run, or an entry written by hand, is not doubled)', () => {
+    const src = `# Changelog\n\n## [Unreleased]\n\n### Changed\n\n${line(40, 'worded differently')}\n\n## [0.1.0] - 2026-01-01\n${footer}`;
+    const { text, added } = addBotEntries(src, prs);
+    assert.equal(added.length, 1);
+    assert.equal(text.match(/\[#40\]\(/g).length, 1);
+    assert.equal(addBotEntries(text, prs).text, text);
+  });
+
+  it('does not mistake #4 for #40', () => {
+    const src = `# Changelog\n\n## [Unreleased]\n\n### Changed\n\n${line(4, 'other')}\n\n## [0.1.0] - 2026-01-01\n${footer}`;
+    assert.equal(addBotEntries(src, prs).added.length, 2);
+  });
+
+  it('changes nothing when there is nothing to add', () => {
+    const src = `# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n${footer}`;
+    assert.equal(addBotEntries(src, []).text, src);
+  });
+
+  it('keeps Windows line endings', () => {
+    const src = `# Changelog\n\n## [Unreleased]\n\n### Added\n\n- New.\n\n## [0.1.0] - 2026-01-01\n${footer}`;
+    const { text } = addBotEntries(src.replace(/\n/g, '\r\n'), prs);
+    assert.ok(text.includes('\r\n') && !/[^\r]\n/.test(text));
+  });
+
+  it('refuses to guess the repository address', () => {
+    assert.throws(() => addBotEntries('# Changelog\n\n## [Unreleased]\n', prs), /repository/);
+  });
+
+  it('leaves something for stampChangelog to release', () => {
+    const { text } = addBotEntries(`# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\n- Old.\n${footer}`, prs);
+    assert.match(stampChangelog(text, '0.2.0', '2026-12-14'), /## \[Unreleased\]\n\n## \[0\.2\.0\] - 2026-12-14\n\n### Changed/);
   });
 });
