@@ -2,7 +2,10 @@ name: ASIO SDK (Windows)
 description: >-
   Downloads and unpacks Steinberg's ASIO SDK and sets CPAL_ASIO_DIR. asio-sys can do this itself, but its
   build script unzips with PowerShell's Expand-Archive, which fails on the current runner image
-  ("Cannot find an overload for ExtractToDirectory"), leaving an empty SDK folder.
+  ("Cannot find an overload for ExtractToDirectory"), leaving an empty SDK folder. Also puts the SDK root on
+  the C++ and bindgen include paths: the current SDK's headers include "host/pc/asiolist.h" relative to the
+  root, and asio-sys only adds host/, common/ and host/pc/. And lets bindgen's clang read the runner's newer
+  Visual Studio STL headers.
 
 runs:
   using: composite
@@ -12,6 +15,13 @@ runs:
         $zip = Join-Path $env:RUNNER_TEMP 'asiosdk.zip'
         $out = Join-Path $env:RUNNER_TEMP 'asiosdk'
         Invoke-WebRequest -Uri 'https://www.steinberg.net/asiosdk' -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+        # That URL always serves the newest SDK, and the result is built into the shipped app, so a change
+        # (Steinberg released a new layout once without notice) must be a deliberate update, not a surprise.
+        # To update: download it, read what changed, then set this to `(Get-FileHash <zip> -Algorithm SHA256).Hash`.
+        # Taken from the download itself (Steinberg publishes no checksum), on 2026-12-14.
+        $expected = 'EF5C3D2D6CE0EE83ADFD90DAD9FC1C77A7E0E82E46218312FF610919503D8DA6'
+        $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+        if ($actual -ne $expected) { throw "The ASIO SDK download is not the version this build was checked against (SHA-256 $actual, expected $expected). If Steinberg released a new SDK, review it and update the hash in .github/actions/asio-sdk/action.yml." }
         New-Item -ItemType Directory -Force $out | Out-Null
         tar -xf $zip -C $out
         if ($LASTEXITCODE -ne 0) { throw 'could not unpack the ASIO SDK' }
@@ -19,3 +29,11 @@ runs:
         $root = Get-ChildItem $out -Directory -Recurse | Where-Object { Test-Path (Join-Path $_.FullName 'host/asiodrivers.cpp') } | Select-Object -First 1
         if (-not $root) { throw 'ASIO SDK layout not recognised (no host/asiodrivers.cpp)' }
         "CPAL_ASIO_DIR=$($root.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+        # The download is always the newest SDK. Its asiodrivers.h does `#include "host/pc/asiolist.h"`, which
+        # only resolves with the root on the include path: cl.exe (via cc-rs, CXXFLAGS) and clang (bindgen)
+        # both need it. Forward slashes, since both tools split these on whitespace and backslashes escape.
+        $inc = '-I' + ($root.FullName -replace '\\', '/')
+        "CXXFLAGS=$inc" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+        # The runner's Visual Studio 18 STL insists on Clang 22+ (static assert STL1000), and the clang that
+        # bindgen loads is older. It only reads the SDK's headers to generate bindings, so allow the mismatch.
+        "BINDGEN_EXTRA_CLANG_ARGS=$inc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV

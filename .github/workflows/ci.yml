@@ -185,7 +185,8 @@ jobs:
           if-no-files-found: ignore
 
   # The one check the branch ruleset requires. Skipped jobs (docs-only changes) count as passing;
-  # a failed or cancelled one does not. Requiring this instead of each job also avoids the
+  # anything else does not: failed, cancelled, or "abandoned" (GitHub gives up on a job that never got a
+  # runner, which happened to a macOS job and let a run pass without testing macOS). Requiring this instead of each job also avoids the
   # unexpanded "Test (${{ matrix.os }})" name a skipped matrix job would report.
   ci:
     name: CI result
@@ -198,6 +199,13 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "job results: $RESULTS"
-          case " $RESULTS " in
-            *" failure "* | *" cancelled "*) exit 1 ;;
-          esac
+          # Allow-list, not a block-list: a result we have not thought of must not count as a pass.
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *)
+                echo "::error::a required job finished as '$result', not success"
+                exit 1
+                ;;
+            esac
+          done
