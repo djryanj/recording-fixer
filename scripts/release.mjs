@@ -5,7 +5,8 @@
 // Where the version lives: [workspace.package] in the root Cargo.toml is the source of truth (the app, the
 // status bar and the update check read it); ui/package.json is kept equal to it. tauri.conf.json has none.
 //
-// The changelog is closed out only for a final release. A pre-release (1.2.3-rc.1) leaves it open, so the
+// The changelog is closed out only for a final release (dated heading, a fresh "Unreleased" above it, and the
+// link definitions at the foot of the file updated). A pre-release (1.2.3-rc.1) leaves it open, so the
 // final version collects everything the candidates did.
 //
 // Dependabot PRs touch no changelog. Every one of them used to get a commit inserting a line at the same
@@ -71,8 +72,23 @@ export function stampChangelog(text, version, date) {
   } else {
     throw new Error('the changelog has nothing to release: add entries under "## [Unreleased]" first');
   }
+  updateReleaseLinks(out, version);
   const text2 = out.join('\n').replace('First version, not yet tagged or published.', 'First public version.');
   return crlf ? text2.replace(/\n/g, '\r\n') : text2;
+}
+
+/**
+ * Keep the link definitions at the foot of the changelog in step when `version` is released (edits `lines`):
+ * "[Unreleased]: .../compare/vOLD...HEAD" becomes "...compare/v<version>...HEAD", and a
+ * "[<version>]: .../compare/vOLD...v<version>" line is added under it. Left alone when the version already has
+ * a definition (written by hand ahead of time) or when [Unreleased] is not a compare link.
+ */
+function updateReleaseLinks(lines, version) {
+  const at = lines.findIndex((l) => /^\[Unreleased\]: /i.test(l));
+  const m = at === -1 ? null : /^\[Unreleased\]: (https:\/\/\S+?)\/compare\/(\S+?)\.\.\.HEAD\s*$/i.exec(lines[at]);
+  if (!m || lines.some((l) => l.startsWith(`[${version}]: `))) return;
+  const [, repo, previous] = m;
+  lines.splice(at, 1, `[Unreleased]: ${repo}/compare/v${version}...HEAD`, `[${version}]: ${repo}/compare/${previous}...v${version}`);
 }
 
 /**

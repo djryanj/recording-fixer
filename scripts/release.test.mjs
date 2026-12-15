@@ -80,6 +80,41 @@ describe('closing the changelog', () => {
   });
 });
 
+describe('link definitions at the foot of the changelog', () => {
+  const URL = 'https://github.com/o/r';
+  const body = `# Changelog\n\n## [Unreleased]\n\n### Added\n\n- A thing.\n\n## [0.1.0] - 2026-01-01\n\n- Old.\n`;
+  const footer = `\n[Unreleased]: ${URL}/compare/v0.1.0...HEAD\n[0.1.0]: ${URL}/releases/tag/v0.1.0\n`;
+
+  it('moves [Unreleased] to the new version and adds a compare link from the previous one', () => {
+    const out = stampChangelog(body + footer, '0.2.0', '2026-10-30');
+    assert.ok(out.endsWith(`[Unreleased]: ${URL}/compare/v0.2.0...HEAD\n[0.2.0]: ${URL}/compare/v0.1.0...v0.2.0\n[0.1.0]: ${URL}/releases/tag/v0.1.0\n`), out);
+    assert.equal(out.match(/^\[Unreleased\]: /gm).length, 1);
+  });
+
+  it('leaves the links alone when the version already has one (links written by hand ahead of time)', () => {
+    const named = `# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - Not yet released\n\n- x\n\n## [0.1.0] - 2026-01-01\n\n- Old.\n`;
+    const links = `\n[Unreleased]: ${URL}/compare/v0.2.0...HEAD\n[0.2.0]: ${URL}/compare/v0.1.0...v0.2.0\n[0.1.0]: ${URL}/releases/tag/v0.1.0\n`;
+    const out = stampChangelog(named + links, '0.2.0', '2026-10-30');
+    assert.ok(out.endsWith(links), out);
+  });
+
+  it('does nothing to a changelog that has no links', () => {
+    const out = stampChangelog(body, '0.2.0', '2026-10-30');
+    assert.ok(!/^\[[^\]]+\]: /m.test(out));
+  });
+
+  it('keeps Windows line endings in the links', () => {
+    const out = stampChangelog((body + footer).replace(/\n/g, '\r\n'), '0.2.0', '2026-10-30');
+    assert.ok(out.includes(`[0.2.0]: ${URL}/compare/v0.1.0...v0.2.0\r\n`));
+    assert.ok(!/[^\r]\n/.test(out));
+  });
+
+  it('does not invent a link when [Unreleased] is not a compare link', () => {
+    const odd = `${body}\n[Unreleased]: ${URL}/commits/main\n[0.1.0]: ${URL}/releases/tag/v0.1.0\n`;
+    assert.ok(stampChangelog(odd, '0.2.0', '2026-10-30').endsWith(`[Unreleased]: ${URL}/commits/main\n[0.1.0]: ${URL}/releases/tag/v0.1.0\n`));
+  });
+});
+
 describe('release notes', () => {
   const log = `# Changelog
 
