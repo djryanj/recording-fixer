@@ -86,7 +86,7 @@ Select one or more recordings and press **Edit & export…**. The editor shows e
 
 ### Moving around
 
-- **Click** the waveform (or the ruler) to play from there. **Space** pauses and resumes.
+- **Click** the waveform (or the ruler) to put the playhead there; if the audio is playing it carries on from that point. **Space** plays and pauses.
 - **Drag across** a waveform to zoom to that stretch. **Ctrl + mouse wheel** zooms at the pointer, the wheel scrolls, **Fit** shows everything. You can zoom right down to single samples.
 - Arrow keys move the playhead (hold **Shift** for 10 seconds, **Alt** for 0.1 s).
 

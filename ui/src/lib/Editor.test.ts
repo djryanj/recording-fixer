@@ -293,34 +293,36 @@ describe('editing', () => {
   });
 });
 
-describe('playing from the timeline', () => {
+describe('clicking the timeline', () => {
   const canvas = () => screen.getByTestId('timeline') as HTMLCanvasElement;
   const press = async (x: number, y: number) => {
     await fireEvent(canvas(), new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true }));
     await fireEvent(canvas(), new PointerEvent('pointerup', { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true }));
   };
 
-  it('clicking the waveform moves the playhead there and starts playing', async () => {
+  it('clicking the waveform puts the playhead there without starting playback', async () => {
     mount([one], SAMPLE_TOOL, 3600); // one hour, fitted to the 1000 px view
     await waitFor(() => expect(backend.of('audio_load')).toHaveLength(1), { timeout: 2000 });
     await press(500, 80);
-    await waitFor(() => expect(backend.of('audio_play')).toHaveLength(1));
-    const seek = backend.of('audio_seek').at(-1) as { secs: number };
-    expect(seek.secs).toBeCloseTo(1800, -1); // the middle of the hour
-    expect(audio.state.playing).toBe(true);
+    await waitFor(() => expect(backend.of('audio_seek')).toHaveLength(1));
+    expect((backend.of('audio_seek').at(-1) as { secs: number }).secs).toBeCloseTo(1800, -1); // the middle of the hour
+    expect(backend.of('audio_play')).toHaveLength(0);
+    expect(audio.state.playing).toBe(false);
   });
 
   it('clicking the ruler does the same', async () => {
     mount([one], SAMPLE_TOOL, 3600);
     await waitFor(() => expect(backend.of('audio_load')).toHaveLength(1), { timeout: 2000 });
     await press(250, 10);
-    await waitFor(() => expect(backend.of('audio_play')).toHaveLength(1));
+    await waitFor(() => expect(backend.of('audio_seek')).toHaveLength(1));
+    expect(backend.of('audio_play')).toHaveLength(0);
     expect((backend.of('audio_seek').at(-1) as { secs: number }).secs).toBeCloseTo(900, -1);
   });
 
-  it('clicking again while playing jumps without stopping', async () => {
+  it('clicking while playing jumps without stopping', async () => {
     mount([one], SAMPLE_TOOL, 3600);
     await waitFor(() => expect(backend.of('audio_load')).toHaveLength(1), { timeout: 2000 });
+    await audio.play();
     await press(200, 80);
     await press(700, 80);
     await waitFor(() => expect(backend.of('audio_seek')).toHaveLength(2));

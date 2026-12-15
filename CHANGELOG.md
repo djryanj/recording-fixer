@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Clicking the waveform or ruler in the editor now puts the playhead there instead of starting playback, so you can split or trim at that point; playback that is already running carries on from the new spot.
+- Exporting shows a dialog that locks the window, with progress, an estimate of the time left and a Cancel button, and finishes with a button that shows the file in Explorer or Finder.
+
+### Fixed
+
+- "Show" after an export opened Documents instead of the exported file on Windows when the path contained spaces.
+
 ## [0.1.0] - 2026-11-28
 
 First public version.

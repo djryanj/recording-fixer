@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
-  import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, type UpdateInfo } from './lib/api';
+import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, type UpdateInfo } from './lib/api';
   import { audio } from './lib/audio.svelte';
   import AudioSettings from './lib/AudioSettings.svelte';
   import Editor, { type ExportRequest } from './lib/Editor.svelte';
-  import { describeFormat, formatDuration, formatSize } from './lib/format';
+  import { describeFormat, formatDuration, formatEta, formatSize } from './lib/format';
   import {
     canExport,
     canRepair,
@@ -54,6 +54,24 @@
   let tool = $state<ToolStatus | null>(null);
   let userFfmpeg = $state<string | null>(load<string | null>('ffmpegPath', null));
   let progress = $state<Progress | null>(null);
+
+  /** The export in progress (or just finished). While set, a dialog blocks the rest of the window. */
+  type ExportRun = {
+    count: number;
+    index: number;
+    name: string;
+    startedAt: number;
+    finished: boolean;
+    results: { ok: boolean; text: string; path?: string }[];
+  };
+  let exportRun = $state<ExportRun | null>(null);
+  /** When the current phase (measuring, checking, writing) began: the ETA is per phase. */
+  let phase = $state({ label: '', since: 0 });
+  $effect(() => {
+    const label = progress?.label ?? '';
+    if (label !== phase.label) phase = { label, since: Date.now() };
+  });
+  const fileManager = /Mac/i.test(navigator.userAgent) ? 'Finder' : 'Explorer';
   let busy = $state(false);
   let messages = $state<{ id: number; kind: 'ok' | 'error'; text: string; reveal?: string }[]>([]);
   let showRepair = $state(false);
@@ -227,7 +245,10 @@
 
   async function doExport(req: ExportRequest) {
     showEditor = false;
-    for (const job of req.jobs) {
+    exportRun = { count: req.jobs.length, index: 0, name: '', startedAt: Date.now(), finished: false, results: [] };
+    for (const [i, job] of req.jobs.entries()) {
+      exportRun.index = i;
+      exportRun.name = job.stem;
       try {
         const out = await runJob(() =>
           api.exportAudio({
@@ -242,12 +263,14 @@
             ffmpeg_path: userFfmpeg,
           }),
         );
-        if (out) say('ok', `Exported ${out.path.split(/[\\/]/).pop()}${out.summary ? `. ${out.summary}` : ''}`, out.path);
+        if (out) exportRun.results.push({ ok: true, text: `Exported ${out.path.split(/[\\/]/).pop()}${out.summary ? `. ${out.summary}` : ''}`, path: out.path });
       } catch (e) {
-        say('error', String(e));
-        if (String(e) === 'cancelled') break;
+        const cancelled = String(e) === 'cancelled';
+        exportRun.results.push({ ok: false, text: cancelled ? 'Export cancelled.' : `${job.stem}: ${e}` });
+        if (cancelled) break;
       }
     }
+    exportRun.finished = true;
     await refresh();
   }
 
@@ -445,7 +468,7 @@
   <Transport onsettings={() => (showAudio = true)} />
 
   <footer class="status">
-    {#if busy}
+    {#if busy && !exportRun}
       <div class="progress">
         <span class="label">{progress?.label ?? 'Working…'}</span>
         <progress max="100" value={progress && progress.total ? (progress.done / progress.total) * 100 : undefined}></progress>
@@ -488,6 +511,44 @@
           <button onclick={() => (showRepair = false)}>Cancel</button>
           <button class="primary" onclick={doRepair}>Repair</button>
         </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if exportRun}
+    {@const run = exportRun}
+    {@const shown = run.results.filter((r) => r.path)}
+    <div class="backdrop" role="presentation">
+      <div class="dialog panel" role="dialog" aria-modal="true" aria-label="Export">
+        {#if !run.finished}
+          <h2>Exporting{run.count > 1 ? ` file ${run.index + 1} of ${run.count}` : ''}…</h2>
+          <p class="muted name">{run.name}</p>
+          <div class="export-progress">
+            <span class="label">{progress?.label ?? 'Starting…'}</span>
+            <progress max="100" value={progress && progress.total ? (progress.done / progress.total) * 100 : undefined}></progress>
+            <span class="muted eta">
+              {#if progress && progress.total}{Math.floor((progress.done / progress.total) * 100)}%{/if}
+              {formatEta(progress?.done ?? 0, progress?.total ?? 0, Date.now() - phase.since)}
+            </span>
+          </div>
+          <p class="muted">Please wait: the window is locked until the export is finished or cancelled.</p>
+          <div class="actions"><button onclick={api.cancelJob}>Cancel</button></div>
+        {:else}
+          <h2>{run.results.some((r) => !r.ok) ? (shown.length ? 'Export finished with problems' : 'Export failed') : 'Export finished'}</h2>
+          <ul class="results">
+            {#each run.results as r}
+              <li class={r.ok ? 'ok' : 'bad'}>
+                <i class={`led ${r.ok ? 'ok' : 'bad'}`}></i>
+                <span>{r.text}</span>
+                {#if r.path && shown.length > 1}<button class="ghost" onclick={() => api.reveal(r.path!)}>Show</button>{/if}
+              </li>
+            {/each}
+          </ul>
+          <div class="actions">
+            {#if shown.length === 1}<button onclick={() => api.reveal(shown[0].path!)}>Show file in {fileManager}</button>{/if}
+            <button class="primary" onclick={() => (exportRun = null)}>Close</button>
+          </div>
+        {/if}
       </div>
     </div>
   {/if}
@@ -929,6 +990,33 @@
   }
   .radio input {
     margin-top: 3px;
+  }
+  .export-progress {
+    display: grid;
+    gap: 6px;
+  }
+  .export-progress progress {
+    width: 100%;
+  }
+  .dialog .name {
+    overflow-wrap: anywhere;
+  }
+  .results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .results li {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .results li span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .actions {
     display: flex;

@@ -253,12 +253,6 @@
     void audio.seek(s);
   }
 
-  /** A click on the timeline: the playhead goes there and playback starts. */
-  function playFrom(secs: number) {
-    seek(secs);
-    void audio.play();
-  }
-
   function split() {
     if (!at || !canSplit) return;
     const id = nextId++;
@@ -409,7 +403,7 @@
       bind:pxPerSec
       bind:this={timeline}
       onselect={(id) => (selectedId = id)}
-      onseek={playFrom}
+      onseek={seek}
       onchange={(c) => (clips = c)}
     />
   </section>
@@ -433,7 +427,7 @@
     <span class="sep"></span>
     <span class="mono muted playpos" title="The playhead's sample frame in the clip under it (Ctrl+Left / Right moves one sample)">{at ? `clip ${at.index + 1} · sample ${at.sourceFrame.toLocaleString()}` : '—'}</span>
     <span class="spacer"></span>
-    <span class="hint muted"><b>Click</b> a waveform to play from there · <b>drag across</b> it or <b>pinch</b> to zoom (down to single samples) · <b>drag a clip's name bar</b> (or its ⠿ grip in the list) to reorder · drag its <b>edges</b> to trim</span>
+    <span class="hint muted"><b>Click</b> a waveform to put the playhead there (then split or trim, or press Space to play) · <b>drag across</b> it or <b>pinch</b> to zoom (down to single samples) · <b>drag a clip's name bar</b> (or its ⠿ grip in the list) to reorder · drag its <b>edges</b> to trim</span>
   </div>
 
   <div class="lower">
