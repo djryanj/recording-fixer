@@ -70,5 +70,9 @@ prepare-release version:
 tag-release version:
     node scripts/release.mjs tag {{ version }}
 
+# Does the live branch ruleset on GitHub still match .github/rulesets/main.json? (needs the gh CLI)
+check-ruleset:
+    node scripts/ruleset.mjs check
+
 # Everything CI runs on this machine
 ci: check test e2e

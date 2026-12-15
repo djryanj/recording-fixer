@@ -68,6 +68,19 @@ The tag starts the **Release** workflow, which builds and tests the installers a
 
 A pre-release is not offered by the app's update check (which only looks at the latest *full* release), so announce candidates yourself.
 
+## Branch protection
+
+Maintainers only. What protects `main` is a GitHub **ruleset**. [.github/rulesets/main.json](.github/rulesets/main.json) is its record, but **GitHub never applies that file**: editing it changes nothing until you apply it. The only required status check is `CI result`, the gate job at the end of [ci.yml](.github/workflows/ci.yml). It treats skipped jobs (docs-only changes) as passing, which requiring the jobs individually cannot do: a skipped matrix job reports a name nobody requires, and the PR sits at "Expected" forever.
+
+To apply the file (the first time use `-X POST repos/{owner}/{repo}/rulesets` and no id):
+
+```sh
+id=$(gh api repos/{owner}/{repo}/rulesets --jq '.[] | select(.name=="Protect main") | .id')
+gh api -X PUT repos/{owner}/{repo}/rulesets/$id --input .github/rulesets/main.json
+```
+
+`just check-ruleset` compares the live ruleset with the file. The **Ruleset drift** workflow runs the same check weekly and after any push to `main` that touches the file, so a forgotten apply (or a change made in the web UI) shows up as a failed run. It compares only what the file states; `bypass_actors` is skipped in CI because the API hides it from the workflow's token.
+
 ## Logging and privacy
 
 - The app writes a local log (`src-tauri/src/logging.rs`) through the `log` crate: use `log::info!`/`warn!`/`error!` in `src-tauri`, and log **file names, not full paths**. Failures returned to the UI from a command should go through `logged(...)`.
