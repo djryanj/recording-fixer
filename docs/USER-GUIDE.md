@@ -34,7 +34,7 @@ You only need to do this once.
 
 ### Updating and uninstalling
 
-The app can tell you when a newer version exists (Settings → Updates and privacy) but never installs anything by itself: download the new installer and run it over the old one. To uninstall use Windows' Apps list, or drag the app to the Bin on macOS. Your recordings are never touched by either.
+The app tells you when a newer version exists, in a dialog that shows what is new (it never installs anything by itself: **Download…** opens the release page, and you run the new installer over the old one). **Skip this version** stops it announcing that version (a later one is announced again), **Remind me tomorrow** waits a day, and **Turn off update checks** switches the check off. The dialog never opens while you are in the editor or an export is running; it waits. A small "Update available" button stays in the status bar either way, and brings the dialog back. To uninstall use Windows' Apps list, or drag the app to the Bin on macOS. Your recordings are never touched by either.
 
 ---
 
@@ -257,7 +257,7 @@ The **⚙ Settings** button holds:
 - **Default export**: the format, quality, fades and loudness that a new export starts with.
 - **ffmpeg**: shows which ffmpeg is used and where it was found. The one included with the app is used unless you point the app at another with **Choose a different ffmpeg…**: see [ffmpeg](#ffmpeg-and-using-your-own).
 - **Playback**: opens the audio output window.
-- **Updates and privacy**: whether the app looks for a newer version at start-up, and a **Check now** button.
+- **Updates and privacy**: whether the app looks for a newer version at start-up, a **Check now** button (which overrides an earlier skip or "remind me"), and, if you skipped a version, a button to stop skipping it.
 - **Troubleshooting**: **Show log file** and **Copy log to clipboard**.
 - **About**: the version, licence and a link to report a problem.
 

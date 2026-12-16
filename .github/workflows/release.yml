@@ -362,7 +362,7 @@ jobs:
             echo
             echo "Windows: run the \`-setup.exe\`. macOS: open the \`.dmg\` and drag the app to Applications. If your system warns about an unknown publisher, see [Installing](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/USER-GUIDE.md#installing). Checksums are in \`SHA256SUMS.txt\`."
             echo
-            echo "Files with `no-ffmpeg` in the name are the same app without ffmpeg: a much smaller download for people who already have ffmpeg or want to supply their own. MP3 and AAC need one; see [ffmpeg](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/USER-GUIDE.md#ffmpeg-and-using-your-own). Everything else works without it."
+            echo "Files with \`no-ffmpeg\` in the name are the same app without ffmpeg: a much smaller download for people who already have ffmpeg or want to supply their own. MP3 and AAC need one; see [ffmpeg](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/USER-GUIDE.md#ffmpeg-and-using-your-own). Everything else works without it."
             echo
             echo "Each of the other installers includes ffmpeg (LGPL build); the exact build and its source are in the \`FFMPEG-BUILD-*.txt\` files and in THIRD-PARTY.md."
           } > notes.md

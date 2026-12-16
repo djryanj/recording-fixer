@@ -3,7 +3,7 @@
   import type { ToolStatus } from './api';
   import { appVersion, GUIDE_URL, ISSUES_URL, openLink, PRIVACY_URL, REPO_URL } from './about';
   import { api, type UpdateInfo } from './api';
-  import { checkForUpdate, setUpdateChecks, updateChecksEnabled } from './updates';
+  import { checkForUpdate, forgetDismissals, setUpdateChecks, skippedVersion, updateChecksEnabled } from './updates';
   import { clampFade, defaultFormat, encoderLabel, sanitizeFormat, sanitizeLoudness, type FormatState, type LoudnessState } from './exportOptions';
   import { loadSavedExport, patchSavedExport } from './exportSettings';
   import FadesPanel from './FadesPanel.svelte';
@@ -19,8 +19,10 @@
     /** Open the audio output (playback device) window. */
     onaudio: () => void;
     onclose: () => void;
+    /** Something about update announcements changed (a manual check, the switch, un-skipping): `info` is the newest answer, if any. */
+    onupdate?: (info: UpdateInfo | null) => void;
   }
-  let { tool, userPath, onchoose, onreset, onaudio, onclose }: Props = $props();
+  let { tool, userPath, onchoose, onreset, onaudio, onclose, onupdate }: Props = $props();
 
   const found = $derived(!!tool?.ffmpeg_path);
   const version = $derived(tool?.ffmpeg_version?.replace(/^ffmpeg version\s+/i, '').split(' ')[0] ?? '');
@@ -32,12 +34,22 @@
   let checking = $state(false);
   let checked = $state<UpdateInfo | null>(null);
   let checkError = $state('');
+  let skipped = $state(skippedVersion());
+  function stopSkipping() {
+    forgetDismissals();
+    skipped = null;
+    onupdate?.(null);
+  }
   async function checkNow() {
     checking = true;
     checkError = '';
     checked = null;
     try {
       checked = await checkForUpdate();
+      // Asking by hand overrides an earlier "skip" or "remind me": the answer is shown when this window closes.
+      if (checked.newer) forgetDismissals();
+      skipped = skippedVersion();
+      onupdate?.(checked);
     } catch (e) {
       checkError = String(e);
     } finally {
@@ -171,7 +183,10 @@
         This app collects nothing and sends nothing about you or your files. The one thing it can do online is ask GitHub's public
         release list whether a newer version exists (a plain web request, no identifier, at most once a day). It never installs anything.
       </p>
-      <label class="check"><input type="checkbox" bind:checked={autoCheck} onchange={() => setUpdateChecks(autoCheck)} /> Look for a newer version when the app starts</label>
+      <label class="check"><input type="checkbox" bind:checked={autoCheck} onchange={() => { setUpdateChecks(autoCheck); onupdate?.(null); }} /> Look for a newer version when the app starts</label>
+      {#if skipped}
+        <p class="why">You chose to skip version {skipped}. <button class="ghost" onclick={stopSkipping}>Stop skipping it</button></p>
+      {/if}
       <div class="row">
         <button onclick={checkNow} disabled={checking}>{checking ? 'Checking…' : 'Check now'}</button>
         {#if checked?.newer && checked.url}

@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Recording Fixer for Serato DJ. Last updated 2026-10-26.*
+*Recording Fixer for Serato DJ. Last updated 2026-12-16.*
 
 **This app does not collect any data. Not now, and not ever.** There is no telemetry, no analytics, no crash reporting, no account, no advertising and no tracking of any kind, and none will be added. If that ever had to change, it would be a new, clearly announced version with an opt-in, never a quiet update, and this document would change with it (its history is public in this repository).
 
@@ -16,8 +16,8 @@ When the app starts (at most once a day), and when you press **Check now** in Se
 
 - The request carries **no identifier of any kind**: no version number, operating system, user name, machine ID or cookie. Its only header content beyond what any web request needs is a fixed text, `recording-fixer-update-check`, which GitHub requires.
 - Like any web request, it reveals your **IP address to GitHub** (which hosts this project), and GitHub may log requests under its own [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). The app has no access to those logs and sends GitHub nothing beyond the request itself.
-- The reply is a public release description. The app compares version numbers on your computer. It **never downloads or installs anything by itself**; if a newer version exists it shows a notice with a link, and the download happens in your browser only if you click it.
-- The only thing remembered is *when* the last check happened, on your computer, so it does not ask more than once a day.
+- The reply is a public release description. The app compares version numbers on your computer. It **never downloads or installs anything by itself**; if a newer version exists it shows a dialog with that release's notes and a link, and the download happens in your browser only if you click it.
+- What is remembered stays **on your computer only**: when the last check happened (so it does not ask more than once a day), the newest release it was told about (its version, link and notes, so a newer version is still announced the next time you start the app), and your choices in that dialog (a version you skipped, or "remind me tomorrow"). None of it is sent anywhere, and none of it makes the app contact anyone: those choices only decide whether the dialog opens.
 - You can switch the automatic check off in **Settings > Updates and privacy**. With it off, the app makes no network requests at all.
 
 The request is made by `curl`, which comes with Windows 10 and later and with macOS. If it is missing, the check quietly does nothing.
