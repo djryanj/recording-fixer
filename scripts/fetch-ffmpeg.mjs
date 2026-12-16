@@ -5,13 +5,14 @@
 //
 // Only release builds need this (src-tauri/tauri.release.conf.json lists the sidecar); development and CI builds do not.
 //
-// Windows: the LGPL variant of FFmpeg-Builds (https://github.com/FFmpeg-Builds/FFmpeg-Builds), downloaded over HTTPS
-// and checked against the checksums.sha256 published in the same release. That is an integrity check against
-// corruption, not a pin: the "latest" release moves. What was used is written to FFMPEG-BUILD.txt for the release notes.
+// Windows: the LGPL variant of FFmpeg-Builds (https://github.com/FFmpeg-Builds/FFmpeg-Builds), pinned in
+// scripts/ffmpeg-pin.json (release tag, archive name and SHA-256). The download must hash to the pinned value, so
+// upstream cannot change what we ship without a reviewed change to that file. scripts/ffmpeg-pin.mjs moves the pin
+// (the ffmpeg-pin workflow runs it monthly and opens a PR). What was used is written to FFMPEG-BUILD.txt.
 // macOS: built from source by scripts/build-ffmpeg-macos.sh (pinned versions and checksums), LGPL only.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -20,6 +21,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'src-tauri', 'binaries');
+
+export const PIN_FILE = join(root, 'scripts', 'ffmpeg-pin.json');
 
 export const WINDOWS = {
   triple: 'x86_64-pc-windows-msvc',
@@ -32,19 +35,23 @@ export const WINDOWS = {
   archive: /^ffmpeg-n(\d+)\.(\d+)(?:-latest|-\d+-g[0-9a-f]+)-win64-lgpl-\1\.\2\.zip$/,
 };
 
-/** The release tag in the address GitHub redirects `/releases/latest` to, or null. */
-export function tagFromLocation(location) {
-  const m = /\/releases\/tag\/([^/?#]+)\/?$/.exec(location ?? '');
-  return m && decodeURIComponent(m[1]);
+/** Throws unless `pin` is a complete, well-formed pin. */
+export function validatePin(pin) {
+  const bad = (why) => {
+    throw new Error(`scripts/ffmpeg-pin.json: ${why}`);
+  };
+  if (!pin || typeof pin !== 'object') bad('not an object');
+  if (!/^autobuild-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}$/.test(pin.tag ?? '')) bad('"tag" must be an autobuild-YYYY-MM-DD-HH-MM release');
+  if (!WINDOWS.archive.test(pin.archive ?? '')) bad('"archive" must be a static LGPL win64 zip');
+  if (!/^[0-9a-f]{64}$/.test(pin.sha256 ?? '')) bad('"sha256" must be 64 lowercase hex digits');
+  return pin;
 }
 
-/** Download address of the newest release's files, found without the API (no token or rate limit). */
-async function latestReleaseBase() {
-  const r = await fetch(WINDOWS.repo + '/releases/latest', { redirect: 'manual' });
-  const tag = tagFromLocation(r.headers.get('location'));
-  if (!tag) throw new Error(`could not find the latest FFmpeg-Builds release (HTTP ${r.status})`);
-  return `${WINDOWS.repo}/releases/download/${tag}/`;
+export function readPin(file = PIN_FILE) {
+  return validatePin(JSON.parse(readFileSync(file, 'utf8')));
 }
+
+export const archiveUrl = (pin) => `${WINDOWS.repo}/releases/download/${pin.tag}/${pin.archive}`;
 
 /** The newest static LGPL Windows archive named in a checksum file, or null. */
 export function newestWindowsArchive(text) {
@@ -95,19 +102,15 @@ function findFile(dir, name) {
 async function windows() {
   const work = mkdtempSync(join(tmpdir(), 'srf-ffmpeg-'));
   try {
-    const base = await latestReleaseBase();
-    const sumsResponse = await fetch(base + 'checksums.sha256');
-    if (!sumsResponse.ok) throw new Error(`could not read ${base}checksums.sha256 (HTTP ${sumsResponse.status})`);
-    const sums = await sumsResponse.text();
-    const archive = newestWindowsArchive(sums);
-    if (!archive) throw new Error('checksums.sha256 lists no static LGPL win64 ffmpeg archive');
-    const zip = join(work, archive);
-    console.log(`Downloading ${archive} ...`);
-    await download(base + archive, zip);
-    const want = checksumFor(sums, archive);
+    const pin = readPin();
+    const zip = join(work, pin.archive);
+    console.log(`Downloading ${pin.archive} (pinned, release ${pin.tag}) ...`);
+    await download(archiveUrl(pin), zip);
     const got = await sha256(zip);
-    if (got !== want) throw new Error(`checksum mismatch for ${archive}: expected ${want}, got ${got}`);
-    console.log(`Checksum ok (${got}).`);
+    if (got !== pin.sha256) {
+      throw new Error(`${pin.archive} does not match the pinned checksum: expected ${pin.sha256}, got ${got}. Upstream changed the file or something is intercepting the download; do not ship it. To accept a new build deliberately: node scripts/ffmpeg-pin.mjs update`);
+    }
+    console.log(`Checksum matches the pin (${got}).`);
     // bsdtar (built into Windows 10+ and macOS) reads zip files.
     const x = spawnSync('tar', ['-xf', zip, '-C', work], { stdio: 'inherit' });
     if (x.status !== 0) throw new Error('could not unpack the archive');
@@ -117,7 +120,7 @@ async function windows() {
     copyFileSync(exe, join(outDir, `ffmpeg-${WINDOWS.triple}.exe`));
     writeFileSync(
       join(outDir, 'FFMPEG-BUILD.txt'),
-      `ffmpeg for Windows (x86_64), LGPL variant, from FFmpeg-Builds\n${base}${archive}\nsha256 ${got}\nretrieved ${new Date().toISOString()}\nSource and build scripts: ${WINDOWS.repo} (ffmpeg source: https://ffmpeg.org/)\n`,
+      `ffmpeg for Windows (x86_64), LGPL variant, from FFmpeg-Builds\n${archiveUrl(pin)}\nsha256 ${got} (pinned in scripts/ffmpeg-pin.json)\nretrieved ${new Date().toISOString()}\nSource and build scripts: ${WINDOWS.repo} (ffmpeg source: https://ffmpeg.org/)\n`,
     );
     console.log(`Wrote src-tauri/binaries/ffmpeg-${WINDOWS.triple}.exe`);
   } finally {

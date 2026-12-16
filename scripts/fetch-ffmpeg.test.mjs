@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checksumFor, newestWindowsArchive, tagFromLocation } from './fetch-ffmpeg.mjs';
+import { readFileSync } from 'node:fs';
+import { archiveUrl, checksumFor, newestWindowsArchive, PIN_FILE, readPin, validatePin } from './fetch-ffmpeg.mjs';
 
 describe('choosing the Windows archive', () => {
   const h = 'a'.repeat(64);
@@ -30,15 +31,6 @@ describe('choosing the Windows archive', () => {
     assert.equal(newestWindowsArchive(list(...now, ...all)), 'ffmpeg-n9.1-53-gc00b149001-win64-lgpl-9.1.zip'.length ? newestWindowsArchive(list(...now, ...all)) : '');
   });
 
-  it('finds the release tag in the redirect GitHub gives for /releases/latest', () => {
-    assert.equal(
-      tagFromLocation('https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-12-16-13-58'),
-      'autobuild-2026-12-16-13-58',
-    );
-    assert.equal(tagFromLocation('https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases'), null);
-    assert.equal(tagFromLocation(null), null);
-  });
-
   it('returns null when nothing matches', () => {
     assert.equal(newestWindowsArchive(list('ffmpeg-n9.1-latest-win64-gpl-9.1.zip')), null);
   });
@@ -60,5 +52,37 @@ describe('checksum files', () => {
     assert.equal(checksumFor(sums, 'ffmpeg-n9.0-latest-win64-lgpl-9.0.zip.sig'), null);
     assert.equal(checksumFor(sums, 'lgpl-9.0.zip'), null);
     assert.equal(checksumFor('', 'x'), null);
+  });
+});
+
+describe('the ffmpeg pin', () => {
+  const good = { tag: 'autobuild-2026-11-30-12-45', archive: 'ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-9.1.zip', sha256: 'b'.repeat(64) };
+
+  it('the checked-in pin is complete and well-formed', () => {
+    const pin = readPin();
+    assert.match(pin.sha256, /^[0-9a-f]{64}$/);
+    assert.equal(readFileSync(PIN_FILE, 'utf8').trim().startsWith('{'), true);
+  });
+
+  it('builds the download address from the pinned release and file', () => {
+    assert.equal(
+      archiveUrl(good),
+      'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-9.1.zip',
+    );
+  });
+
+  it('refuses a pin that is missing a field, has a bad hash, or names a GPL or shared build', () => {
+    assert.equal(validatePin(good), good);
+    for (const bad of [
+      { ...good, sha256: undefined },
+      { ...good, sha256: 'B'.repeat(64) },
+      { ...good, sha256: 'b'.repeat(63) },
+      { ...good, tag: 'latest' },
+      { ...good, archive: 'ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip' },
+      { ...good, archive: 'ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip' },
+      null,
+    ]) {
+      assert.throws(() => validatePin(bad), /ffmpeg-pin\.json/);
+    }
   });
 });
