@@ -896,6 +896,7 @@ mod tests {
         let p = dir.join(format!("cover.{ext}"));
         let st = Command::new(ffmpeg)
             .args([
+                "-y", // the same picture is made again for each codec
                 "-v",
                 "error",
                 "-f",
