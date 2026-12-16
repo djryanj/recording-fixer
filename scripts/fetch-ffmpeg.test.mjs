@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checksumFor, newestWindowsArchive } from './fetch-ffmpeg.mjs';
+import { checksumFor, newestWindowsArchive, tagFromLocation } from './fetch-ffmpeg.mjs';
 
 describe('choosing the Windows archive', () => {
   const h = 'a'.repeat(64);
@@ -16,6 +16,27 @@ describe('choosing the Windows archive', () => {
   it('takes the newest static LGPL build, not gpl, shared or master', () => {
     assert.equal(newestWindowsArchive(list(...all)), 'ffmpeg-n9.1-latest-win64-lgpl-9.1.zip');
     assert.equal(newestWindowsArchive(list(...all, 'ffmpeg-n10.0-latest-win64-lgpl-10.0.zip')), 'ffmpeg-n10.0-latest-win64-lgpl-10.0.zip');
+  });
+
+  it('understands the current names, with a build number and commit, and the old -latest- ones', () => {
+    const now = [
+      'ffmpeg-N-130073-g2a475454f8-win64-lgpl.zip',
+      'ffmpeg-n8.1.4-41-gffe6cbcbb3-win64-lgpl-8.1.zip',
+      'ffmpeg-n9.1-53-gc00b149001-win64-gpl-9.1.zip',
+      'ffmpeg-n9.1-53-gc00b149001-win64-lgpl-shared-9.1.zip',
+      'ffmpeg-n9.1-53-gc00b149001-win64-lgpl-9.1.zip',
+    ];
+    assert.equal(newestWindowsArchive(list(...now)), 'ffmpeg-n9.1-53-gc00b149001-win64-lgpl-9.1.zip');
+    assert.equal(newestWindowsArchive(list(...now, ...all)), 'ffmpeg-n9.1-53-gc00b149001-win64-lgpl-9.1.zip'.length ? newestWindowsArchive(list(...now, ...all)) : '');
+  });
+
+  it('finds the release tag in the redirect GitHub gives for /releases/latest', () => {
+    assert.equal(
+      tagFromLocation('https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-12-16-13-58'),
+      'autobuild-2026-12-16-13-58',
+    );
+    assert.equal(tagFromLocation('https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases'), null);
+    assert.equal(tagFromLocation(null), null);
   });
 
   it('returns null when nothing matches', () => {

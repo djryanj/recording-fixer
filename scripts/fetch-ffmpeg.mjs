@@ -1,11 +1,11 @@
 // Puts the ffmpeg that ships with the app where Tauri expects a sidecar: src-tauri/binaries/ffmpeg-<target triple>[.exe].
-//   node scripts/fetch-ffmpeg.mjs --target x86_64-pc-windows-msvc      download BtbN's LGPL build and verify it
+//   node scripts/fetch-ffmpeg.mjs --target x86_64-pc-windows-msvc      download the FFmpeg-Builds LGPL build and verify it
 //   node scripts/fetch-ffmpeg.mjs --target universal-apple-darwin      build LGPL ffmpeg from source (macOS only)
 //   node scripts/fetch-ffmpeg.mjs --target <triple> --local PATH       use a binary you already have (test builds ONLY)
 //
 // Only release builds need this (src-tauri/tauri.release.conf.json lists the sidecar); development and CI builds do not.
 //
-// Windows: the LGPL variant of BtbN's FFmpeg-Builds (https://github.com/BtbN/FFmpeg-Builds), downloaded over HTTPS
+// Windows: the LGPL variant of FFmpeg-Builds (https://github.com/FFmpeg-Builds/FFmpeg-Builds), downloaded over HTTPS
 // and checked against the checksums.sha256 published in the same release. That is an integrity check against
 // corruption, not a pin: the "latest" release moves. What was used is written to FFMPEG-BUILD.txt for the release notes.
 // macOS: built from source by scripts/build-ffmpeg-macos.sh (pinned versions and checksums), LGPL only.
@@ -23,11 +23,28 @@ const outDir = join(root, 'src-tauri', 'binaries');
 
 export const WINDOWS = {
   triple: 'x86_64-pc-windows-msvc',
-  release: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/',
-  // BtbN's "latest" release keeps only the newest builds, so a fixed archive name 404s after a rotation
-  // (n9.0 became n9.1 between rc.2 and 0.1.0). The name is chosen from the checksum list instead.
-  archive: /^ffmpeg-n(\d+)\.(\d+)-latest-win64-lgpl-\1\.\2\.zip$/,
+  // The project moved from BtbN/ to its own organisation (the old address redirects), and it no longer has a
+  // fixed "latest" tag: every build is a dated "autobuild-..." release and the newest is GitHub's Latest.
+  repo: 'https://github.com/FFmpeg-Builds/FFmpeg-Builds',
+  // Archive names carry a version, so a fixed one 404s after a rotation (n9.0 became n9.1 between rc.2 and
+  // 0.1.0). The name is chosen from the release's checksum list instead. Older builds were named
+  // ffmpeg-n9.1-latest-win64-lgpl-9.1.zip, newer ones ffmpeg-n9.1-53-gc00b149001-win64-lgpl-9.1.zip.
+  archive: /^ffmpeg-n(\d+)\.(\d+)(?:-latest|-\d+-g[0-9a-f]+)-win64-lgpl-\1\.\2\.zip$/,
 };
+
+/** The release tag in the address GitHub redirects `/releases/latest` to, or null. */
+export function tagFromLocation(location) {
+  const m = /\/releases\/tag\/([^/?#]+)\/?$/.exec(location ?? '');
+  return m && decodeURIComponent(m[1]);
+}
+
+/** Download address of the newest release's files, found without the API (no token or rate limit). */
+async function latestReleaseBase() {
+  const r = await fetch(WINDOWS.repo + '/releases/latest', { redirect: 'manual' });
+  const tag = tagFromLocation(r.headers.get('location'));
+  if (!tag) throw new Error(`could not find the latest FFmpeg-Builds release (HTTP ${r.status})`);
+  return `${WINDOWS.repo}/releases/download/${tag}/`;
+}
 
 /** The newest static LGPL Windows archive named in a checksum file, or null. */
 export function newestWindowsArchive(text) {
@@ -78,12 +95,15 @@ function findFile(dir, name) {
 async function windows() {
   const work = mkdtempSync(join(tmpdir(), 'srf-ffmpeg-'));
   try {
-    const sums = await (await fetch(WINDOWS.release + 'checksums.sha256')).text();
+    const base = await latestReleaseBase();
+    const sumsResponse = await fetch(base + 'checksums.sha256');
+    if (!sumsResponse.ok) throw new Error(`could not read ${base}checksums.sha256 (HTTP ${sumsResponse.status})`);
+    const sums = await sumsResponse.text();
     const archive = newestWindowsArchive(sums);
     if (!archive) throw new Error('checksums.sha256 lists no static LGPL win64 ffmpeg archive');
     const zip = join(work, archive);
     console.log(`Downloading ${archive} ...`);
-    await download(WINDOWS.release + archive, zip);
+    await download(base + archive, zip);
     const want = checksumFor(sums, archive);
     const got = await sha256(zip);
     if (got !== want) throw new Error(`checksum mismatch for ${archive}: expected ${want}, got ${got}`);
@@ -97,7 +117,7 @@ async function windows() {
     copyFileSync(exe, join(outDir, `ffmpeg-${WINDOWS.triple}.exe`));
     writeFileSync(
       join(outDir, 'FFMPEG-BUILD.txt'),
-      `ffmpeg for Windows (x86_64), LGPL variant, from BtbN FFmpeg-Builds\n${WINDOWS.release}${archive}\nsha256 ${got}\nretrieved ${new Date().toISOString()}\nSource and build scripts: https://github.com/BtbN/FFmpeg-Builds (ffmpeg source: https://ffmpeg.org/)\n`,
+      `ffmpeg for Windows (x86_64), LGPL variant, from FFmpeg-Builds\n${base}${archive}\nsha256 ${got}\nretrieved ${new Date().toISOString()}\nSource and build scripts: ${WINDOWS.repo} (ffmpeg source: https://ffmpeg.org/)\n`,
     );
     console.log(`Wrote src-tauri/binaries/ffmpeg-${WINDOWS.triple}.exe`);
   } finally {

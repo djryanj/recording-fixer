@@ -24,7 +24,7 @@ If a step fails after the tag was pushed, fix the problem on `main` and release 
 
 | Platform | Where it comes from |
 |---|---|
-| Windows | BtbN's LGPL build, downloaded and checked against the checksum list published with it (`scripts/fetch-ffmpeg.mjs`). The release is called "latest", so this is an integrity check, not a pin: each release records the exact file and hash in `FFMPEG-BUILD.txt`. For a fully reproducible pin, host a chosen build as an asset of this repository and point the script at it. |
+| Windows | the FFmpeg-Builds project's LGPL build (formerly BtbN/FFmpeg-Builds), downloaded and checked against the checksum list published with it (`scripts/fetch-ffmpeg.mjs`). The script takes the newest dated "autobuild-..." release and picks the archive from its checksum list, so this is an integrity check, not a pin (and it breaks if upstream renames things again, as it did on 2026-12-16): each release records the exact file and hash in `FFMPEG-BUILD.txt`. For a fully reproducible pin, host a chosen build as an asset of this repository and point the script at it. |
 | macOS | Built from source by `scripts/build-ffmpeg-macos.sh`: FFmpeg 7.1.1 and LAME 3.100, pinned by SHA-256, LGPL only, AudioToolbox for AAC. Takes about 10 minutes on the runner. **This script has not yet been run on a Mac**; the trial run is how to find out. |
 
 ### The variant without ffmpeg
