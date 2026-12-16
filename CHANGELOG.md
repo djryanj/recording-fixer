@@ -14,12 +14,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - Clicking the waveform or ruler in the editor now puts the playhead there instead of starting playback, so you can split or trim at that point; playback that is already running carries on from the new spot.
 - Exporting shows a dialog that locks the window, with progress, an estimate of the time left and a Cancel button, and finishes with a button that shows the file in Explorer or Finder.
+- Updated Tauri to 2.13. Its Rust crates and npm packages have to move together, so they were updated in one change. ([#47](https://github.com/djryanj/recording-fixer/pull/47))
+- Windows builds: ASIO builds again with the current ASIO SDK and the newer Visual Studio on GitHub's runners ([#43](https://github.com/djryanj/recording-fixer/pull/43)), and the SDK download is checked against a pinned SHA-256, so a changed download fails the build instead of being built in ([#44](https://github.com/djryanj/recording-fixer/pull/44)).
+- CI: the required "CI result" check now fails when any job is cancelled, abandoned or timed out, not only when one fails ([#46](https://github.com/djryanj/recording-fixer/pull/46)). A weekly check (`just check-ruleset`) compares GitHub's branch ruleset with `.github/rulesets/main.json` ([#50](https://github.com/djryanj/recording-fixer/pull/50)).
+- Dependabot opens Rust and npm updates as one pull request, since Tauri needs both updated together ([#48](https://github.com/djryanj/recording-fixer/pull/48)). Its changelog lines are now written when a release is prepared, not on every Dependabot PR, which had made them conflict with each other ([#42](https://github.com/djryanj/recording-fixer/pull/42)), and that step now also updates the changelog's links ([#51](https://github.com/djryanj/recording-fixer/pull/51)).
+- The Windows installer's ffmpeg is pinned: its release, archive and SHA-256 are in `scripts/ffmpeg-pin.json`, and the build refuses anything else, so a change upstream cannot reach an installer unreviewed. A weekly workflow checks the pinned file is still downloadable and opens a pull request when a newer month-end build exists. This also fixes the Windows build, which broke when FFmpeg-Builds moved to a new address and changed its file names. ([#56](https://github.com/djryanj/recording-fixer/pull/56))
 - chore(deps): bump the actions group across 1 directory with 2 updates ([#39](https://github.com/djryanj/recording-fixer/pull/39))
 - chore(deps): bump the rust-and-npm group in /ui with 8 updates ([#49](https://github.com/djryanj/recording-fixer/pull/49))
 
 ### Fixed
 
 - "Show" after an export opened Documents instead of the exported file on Windows when the path contained spaces.
+
+### Security
+
+- Updated `serde_json` to 1.0.157, which fixes three advisories (RUSTSEC-2026-0649, -0650 and -0659). ([#43](https://github.com/djryanj/recording-fixer/pull/43))
 
 ## [0.1.0] - 2026-11-28
 
