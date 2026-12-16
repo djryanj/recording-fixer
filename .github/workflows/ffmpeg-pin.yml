@@ -1,0 +1,84 @@
+name: ffmpeg pin
+
+# The Windows installer ships an LGPL ffmpeg pinned in scripts/ffmpeg-pin.json (release, archive, SHA-256), so
+# upstream cannot change what we ship without a reviewed change. Dependabot and Renovate cannot move this pin:
+# it is not a package in any ecosystem, and the new hash has to be computed from the download. This does it.
+#
+# Weekly: (1) the pinned file must still be downloadable (upstream deletes all but each month's last build, which
+# is why the pin is always a month-end build); (2) if a newer month-end build exists, open a PR that moves the pin.
+# Nothing is merged or released by this; a person reads the PR. Run it by hand to pin a specific build:
+# Actions > ffmpeg pin > Run workflow, with a tag such as autobuild-2026-12-16-13-58 (use it for a security fix
+# between month-ends, and note upstream deletes mid-month builds when the month ends).
+#
+# Repository settings this needs: Settings > Actions > General > "Allow GitHub Actions to create and approve
+# pull requests". PRs opened with the workflow token do not start CI by themselves; close and reopen the PR
+# to run it (the required "CI result" check cannot pass otherwise).
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Pin this release instead of the newest month-end build (autobuild-YYYY-MM-DD-HH-MM)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pin:
+    name: Move the ffmpeg pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pinned build is still downloadable
+        run: node scripts/ffmpeg-pin.mjs check
+      - name: Look for a newer build
+        id: update
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          args=(update)
+          if [ -n "$TAG" ]; then args+=(--tag "$TAG"); fi
+          node scripts/ffmpeg-pin.mjs "${args[@]}" | tee "$RUNNER_TEMP/pin.txt"
+          if git diff --quiet -- scripts/ffmpeg-pin.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$(node -p "require('./scripts/ffmpeg-pin.json').tag")" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open a pull request
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_TAG: ${{ steps.update.outputs.tag }}
+        run: |
+          branch="chore/ffmpeg-$NEW_TAG"
+          if [ -n "$(gh pr list --head "$branch" --state open --json number -q '.[].number')" ]; then
+            echo "A pull request for $branch is already open."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "chore(deps): pin ffmpeg to FFmpeg-Builds $NEW_TAG"
+          git push origin "$branch"
+          {
+            echo "Moves the pinned Windows ffmpeg (LGPL build) to \`$NEW_TAG\`."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/pin.txt"
+            echo '```'
+            echo
+            echo "The new SHA-256 was computed from the downloaded archive and matches the checksum list published with that release."
+            echo
+            echo "Before merging: skim the ffmpeg release notes / changelog for anything that changes MP3 or AAC encoding, and check the CI result. CI does not start on PRs opened by a workflow, so close and reopen this PR to run it."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$branch" --title "chore(deps): pin ffmpeg to FFmpeg-Builds $NEW_TAG" --body-file "$RUNNER_TEMP/body.md"
