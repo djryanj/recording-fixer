@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
 - Cover art for MP3 and AAC exports: choose a JPEG or PNG in the Name, folder & tags tab and it is embedded as the front cover. It is copied as is, checked first (type and size), and not remembered between exports.
@@ -12,6 +14,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - Clicking the waveform or ruler in the editor now puts the playhead there instead of starting playback, so you can split or trim at that point; playback that is already running carries on from the new spot.
 - Exporting shows a dialog that locks the window, with progress, an estimate of the time left and a Cancel button, and finishes with a button that shows the file in Explorer or Finder.
+- chore(deps): bump the actions group across 1 directory with 2 updates ([#39](https://github.com/djryanj/recording-fixer/pull/39))
+- chore(deps): bump the rust-and-npm group in /ui with 8 updates ([#49](https://github.com/djryanj/recording-fixer/pull/49))
 
 ### Fixed
 
@@ -63,5 +67,6 @@ First public version.
 - Preview playback does not include fades.
 - Installers, bundled ffmpeg and code signing are not set up yet.
 
-[Unreleased]: https://github.com/djryanj/recording-fixer/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/djryanj/recording-fixer/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/djryanj/recording-fixer/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/djryanj/recording-fixer/releases/tag/v0.1.0
