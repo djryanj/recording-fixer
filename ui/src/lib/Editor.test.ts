@@ -293,34 +293,36 @@ describe('editing', () => {
   });
 });
 
-describe('playing from the timeline', () => {
+describe('clicking the timeline', () => {
   const canvas = () => screen.getByTestId('timeline') as HTMLCanvasElement;
   const press = async (x: number, y: number) => {
     await fireEvent(canvas(), new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true }));
     await fireEvent(canvas(), new PointerEvent('pointerup', { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true }));
   };
 
-  it('clicking the waveform moves the playhead there and starts playing', async () => {
+  it('clicking the waveform puts the playhead there without starting playback', async () => {
     mount([one], SAMPLE_TOOL, 3600); // one hour, fitted to the 1000 px view
     await waitFor(() => expect(backend.of('audio_load')).toHaveLength(1), { timeout: 2000 });
     await press(500, 80);
-    await waitFor(() => expect(backend.of('audio_play')).toHaveLength(1));
-    const seek = backend.of('audio_seek').at(-1) as { secs: number };
-    expect(seek.secs).toBeCloseTo(1800, -1); // the middle of the hour
-    expect(audio.state.playing).toBe(true);
+    await waitFor(() => expect(backend.of('audio_seek')).toHaveLength(1));
+    expect((backend.of('audio_seek').at(-1) as { secs: number }).secs).toBeCloseTo(1800, -1); // the middle of the hour
+    expect(backend.of('audio_play')).toHaveLength(0);
+    expect(audio.state.playing).toBe(false);
   });
 
   it('clicking the ruler does the same', async () => {
     mount([one], SAMPLE_TOOL, 3600);
     await waitFor(() => expect(backend.of('audio_load')).toHaveLength(1), { timeout: 2000 });
     await press(250, 10);
-    await waitFor(() => expect(backend.of('audio_play')).toHaveLength(1));
+    await waitFor(() => expect(backend.of('audio_seek')).toHaveLength(1));
+    expect(backend.of('audio_play')).toHaveLength(0);
     expect((backend.of('audio_seek').at(-1) as { secs: number }).secs).toBeCloseTo(900, -1);
   });
 
-  it('clicking again while playing jumps without stopping', async () => {
+  it('clicking while playing jumps without stopping', async () => {
     mount([one], SAMPLE_TOOL, 3600);
     await waitFor(() => expect(backend.of('audio_load')).toHaveLength(1), { timeout: 2000 });
+    await audio.play();
     await press(200, 80);
     await press(700, 80);
     await waitFor(() => expect(backend.of('audio_seek')).toHaveLength(2));
@@ -444,6 +446,65 @@ describe('exporting', () => {
     const req = onstart.mock.calls[0][0];
     expect(req.jobs.map((j) => j.stem)).toEqual(['01 - Serato Recording 1', '02 - Serato Recording 2']);
     expect(req.jobs.every((j) => j.clips.length === 1)).toBe(true);
+  });
+
+  describe('cover art', () => {
+    beforeEach(() => {
+      URL.createObjectURL = vi.fn(() => 'blob:cover');
+      URL.revokeObjectURL = vi.fn();
+    });
+    const toMp3 = async (u: ReturnType<typeof user>) => {
+      await u.click(screen.getByRole('radio', { name: /MP3/ }));
+      await u.click(screen.getByRole('tab', { name: /Name, folder/ }));
+    };
+
+    it('is chosen in the tags tab, previewed, and sent with every job', async () => {
+      const u = user();
+      const { onstart } = mount([one, two]);
+      h.open.mockResolvedValueOnce('C:/art/cover.jpg');
+      await toMp3(u);
+      await u.click(screen.getByRole('button', { name: 'Choose image…' }));
+      expect(await screen.findByAltText('Cover art preview')).toBeInTheDocument();
+      expect(screen.getByText('cover.jpg')).toBeInTheDocument();
+      expect(backend.of('cover_preview')).toEqual([{ path: 'C:/art/cover.jpg' }]);
+      await u.click(screen.getByRole('button', { name: 'Export' }));
+      expect(onstart.mock.calls[0][0].jobs[0].metadata.cover).toBe('C:/art/cover.jpg');
+    });
+
+    it('can be removed again, and is not remembered for the next export', async () => {
+      const u = user();
+      const { onstart } = mount([one]);
+      h.open.mockResolvedValueOnce('C:/art/cover.png');
+      await toMp3(u);
+      await u.click(screen.getByRole('button', { name: 'Choose image…' }));
+      await u.click(await screen.findByRole('button', { name: 'Remove' }));
+      expect(screen.queryByAltText('Cover art preview')).not.toBeInTheDocument();
+      await u.click(screen.getByRole('button', { name: 'Export' }));
+      expect(onstart.mock.calls[0][0].jobs[0].metadata.cover).toBeNull();
+      expect(localStorage.getItem('exportSettings.v1') ?? '').not.toContain('cover');
+    });
+
+    it('a rejected image is reported and not used', async () => {
+      const u = user();
+      const { onstart } = mount([one]);
+      backend.fail('cover_preview', 'c.gif: only JPEG and PNG images can be used as cover art');
+      h.open.mockResolvedValueOnce('C:/art/c.gif');
+      await toMp3(u);
+      await u.click(screen.getByRole('button', { name: 'Choose image…' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/only JPEG and PNG/);
+      await u.click(screen.getByRole('button', { name: 'Export' }));
+      expect(onstart.mock.calls[0][0].jobs[0].metadata.cover).toBeNull();
+    });
+
+    it('is not offered, and not sent, for AIFF', async () => {
+      const u = user();
+      const { onstart } = mount([one]);
+      await u.click(screen.getByRole('radio', { name: /AIFF/ }));
+      await u.click(screen.getByRole('tab', { name: /Name, folder/ }));
+      expect(screen.queryByRole('button', { name: /Choose image/ })).not.toBeInTheDocument();
+      await u.click(screen.getByRole('button', { name: 'Export' }));
+      expect(onstart.mock.calls[0][0].jobs[0].metadata.cover ?? null).toBeNull();
+    });
   });
 
   it('an unknown placeholder blocks the export and says which', async () => {

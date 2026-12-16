@@ -224,8 +224,39 @@ describe('exporting from the list', () => {
     await waitFor(() => expect(backend.of('export_audio')).toHaveLength(1));
     const job = (backend.of('export_audio')[0] as { job: Record<string, unknown> }).job;
     expect(job).toMatchObject({ file_stem: 'Serato Recording 2', fade_in_secs: 2, fade_out_secs: 5, target: { kind: 'mp3', mode: 'cbr', value: 320 } });
-    expect(await screen.findByText(/Exported Serato Recording 2.out/)).toBeInTheDocument();
+    const done = await screen.findByRole('dialog', { name: 'Export' });
+    expect(await within(done).findByText(/Exported Serato Recording 2.out/)).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Editor' })).not.toBeInTheDocument(); // the editor closes
+  });
+
+  it('blocks the window with a progress dialog until the export ends, then offers to show the file', async () => {
+    const u = user();
+    await mount();
+    await u.click(within(rowFor('Serato Recording 2.aif')).getByRole('checkbox'));
+    await u.click(screen.getByRole('button', { name: 'Edit & export…' }));
+    const editor = await screen.findByRole('dialog', { name: 'Editor' });
+    const real = h.invoke.getMockImplementation()!;
+    let finish!: () => void;
+    h.invoke.mockImplementation((cmd: string, args: Record<string, unknown>) =>
+      cmd === 'export_audio' ? new Promise((r) => (finish = () => r({ path: 'C:/out/Mix.mp3', summary: null }))) : real(cmd, args),
+    );
+    await u.click(within(editor).getByRole('button', { name: 'Export' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Export' });
+    expect(dlg).toHaveTextContent('Exporting');
+    h.events['job-progress']({ payload: { label: 'Exporting Mix.mp3', done: 25, total: 100 } });
+    expect(await within(dlg).findByText('Exporting Mix.mp3')).toBeInTheDocument();
+    expect(dlg).toHaveTextContent('Please wait…');
+    expect(dlg).not.toHaveTextContent(/locked|Step 1 of/); // a plain export is one step, so no step line
+    expect(within(dlg).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(within(dlg).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Editor' })).not.toBeInTheDocument();
+    finish();
+    await within(dlg).findByRole('button', { name: 'Close' });
+    expect(dlg).toHaveTextContent('Export finished');
+    await u.click(within(dlg).getByRole('button', { name: /Show file in (Explorer|Finder)/ }));
+    expect(backend.of('reveal_in_folder')).toEqual([{ path: 'C:/out/Mix.mp3' }]);
+    await u.click(within(dlg).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Export' })).not.toBeInTheDocument();
   });
 
   it('reports an export that fails and keeps going with the next file', async () => {
@@ -239,7 +270,10 @@ describe('exporting from the list', () => {
     backend.fail('export_audio', 'disk full');
     await u.click(within(editor).getByRole('button', { name: 'Export' }));
     await waitFor(() => expect(backend.of('export_audio')).toHaveLength(2));
-    expect((await screen.findAllByText('disk full')).length).toBe(2);
+    const dlg = await screen.findByRole('dialog', { name: 'Export' });
+    expect(await within(dlg).findAllByText(/disk full/)).toHaveLength(2);
+    expect(dlg).toHaveTextContent('Export failed');
+    expect(within(dlg).queryByRole('button', { name: /Show file/ })).not.toBeInTheDocument();
   });
 });
 

@@ -80,6 +80,8 @@ pub struct Metadata {
     pub date: String,
     pub comment: String,
     pub track: String,
+    /// Cover art (JPEG or PNG) to embed. Not a text tag, so it is not in `pairs`.
+    pub cover: Option<std::path::PathBuf>,
 }
 
 impl Metadata {

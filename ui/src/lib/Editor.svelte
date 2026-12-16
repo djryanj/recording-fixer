@@ -72,6 +72,8 @@
   // svelte-ignore state_referenced_locally
   let nameTemplate = $state(saved.nameTemplate ?? (entries.length > 1 ? '{name} (combined)' : '{name}'));
   // svelte-ignore state_referenced_locally
+  /** Cover art for this export. Deliberately not remembered: it belongs to one album or set. */
+  let cover = $state('');
   let tags = $state<Metadata>({ ...emptyMetadata(), title: '{name}', date: '{date}', comment: 'Recorded {date} {clock}', ...saved.tags });
   // svelte-ignore state_referenced_locally
   let outputDir = $state(saved.outputDir || entries[0].folder);
@@ -220,7 +222,7 @@
 
   function expandTags(t: Metadata, ctx: NameContext): Metadata {
     const out = emptyMetadata();
-    for (const k of Object.keys(out) as (keyof Metadata)[]) out[k] = expand(t[k], ctx).text.trim();
+    for (const k of Object.keys(out) as (Exclude<keyof Metadata, 'cover'>)[]) out[k] = expand(t[k], ctx).text.trim();
     return out;
   }
 
@@ -233,7 +235,7 @@
     plans.map(({ group, ctx }) => ({
       clips: group.map(toBackend),
       stem: expand(nameTemplate, ctx).text.trim(),
-      metadata: tagsEnabled ? expandTags(tags, ctx) : emptyMetadata(),
+      metadata: tagsEnabled ? { ...expandTags(tags, ctx), cover: cover || null } : emptyMetadata(),
       fadeInSecs,
       fadeOutSecs,
     })),
@@ -251,12 +253,6 @@
     const s = snapToFrame(clips, secs); // always a whole sample frame
     localPlayhead = s;
     void audio.seek(s);
-  }
-
-  /** A click on the timeline: the playhead goes there and playback starts. */
-  function playFrom(secs: number) {
-    seek(secs);
-    void audio.play();
   }
 
   function split() {
@@ -409,7 +405,7 @@
       bind:pxPerSec
       bind:this={timeline}
       onselect={(id) => (selectedId = id)}
-      onseek={playFrom}
+      onseek={seek}
       onchange={(c) => (clips = c)}
     />
   </section>
@@ -433,7 +429,7 @@
     <span class="sep"></span>
     <span class="mono muted playpos" title="The playhead's sample frame in the clip under it (Ctrl+Left / Right moves one sample)">{at ? `clip ${at.index + 1} · sample ${at.sourceFrame.toLocaleString()}` : '—'}</span>
     <span class="spacer"></span>
-    <span class="hint muted"><b>Click</b> a waveform to play from there · <b>drag across</b> it or <b>pinch</b> to zoom (down to single samples) · <b>drag a clip's name bar</b> (or its ⠿ grip in the list) to reorder · drag its <b>edges</b> to trim</span>
+    <span class="hint muted"><b>Click</b> a waveform to put the playhead there (then split or trim, or press Space to play) · <b>drag across</b> it or <b>pinch</b> to zoom (down to single samples) · <b>drag a clip's name bar</b> (or its ⠿ grip in the list) to reorder · drag its <b>edges</b> to trim</span>
   </div>
 
   <div class="lower">
@@ -500,7 +496,7 @@
         {:else if tab === 'loudness'}
           <LoudnessPanel bind:loudness preview={{ measuring, info: loudInfo, error: loudError }} />
         {:else}
-          <TagsPanel bind:nameTemplate bind:tags bind:outputDir {sample} {tagsEnabled} separate={mode === 'separate'} {ext} />
+          <TagsPanel bind:nameTemplate bind:tags bind:outputDir bind:cover {sample} {tagsEnabled} separate={mode === 'separate'} {ext} />
         {/if}
       </div>
     </section>

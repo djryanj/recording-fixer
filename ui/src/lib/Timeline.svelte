@@ -703,7 +703,7 @@
   //   edge       drag a clip's edge to trim it
   //   title      drag a clip's name strip to reorder it
   //   zoom       drag across a waveform to zoom into that stretch
-  //   (a press that never moves is a click: the playhead goes there and plays)
+  //   (a press that never moves is a click: the playhead goes there)
   type Drag =
     | { kind: 'trim-start' | 'trim-end'; index: number; startX: number; orig: TClip }
     | { kind: 'title'; index: number; startX: number; moved: boolean }
@@ -779,7 +779,7 @@
     const x = localX(e);
     const y = localY(e);
     if (y < RULER_H) {
-      onseek(frameAt(x)); // clicking the ruler plays from there
+      onseek(frameAt(x)); // clicking the ruler moves the playhead there
       return;
     }
     const h = hit(x, y);
@@ -847,7 +847,7 @@
       if (d.moved && marquee) {
         void zoomToRange((marquee.x0 + viewX) / pxPerSec, (marquee.x1 + viewX) / pxPerSec);
       } else {
-        onseek(frameAt(localX(e))); // a plain click plays from there
+        onseek(frameAt(localX(e))); // a plain click puts the playhead there
       }
     }
     drag = null;
@@ -918,7 +918,7 @@
       data-testid="timeline"
       style="width:{viewW}px; height:{height}px"
       tabindex="0"
-      aria-label="Waveform timeline. Click to play from that point, drag across a waveform to zoom in, drag a clip's name bar to reorder it, drag its edges to trim it. Use the buttons to split and remove."
+      aria-label="Waveform timeline. Click to put the playhead there, drag across a waveform to zoom in, drag a clip's name bar to reorder it, drag its edges to trim it. Use the buttons to split and remove."
       {onpointerdown}
       {onpointermove}
       {onpointerup}

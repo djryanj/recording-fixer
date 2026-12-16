@@ -54,3 +54,33 @@ export function parseTime(text: string): number | null {
   if (nums.slice(1).some((n) => n >= 60)) return null;
   return nums.reduce((acc, n) => acc * 60 + n, 0);
 }
+
+/**
+ * Time left for a job that has done `done` of `total` in `elapsedMs`, as "about 2 min left".
+ * Empty until there is enough progress to say anything useful (an early guess jumps around).
+ */
+export function formatEta(done: number, total: number, elapsedMs: number): string {
+  if (!(total > 0) || !(done > 0) || done >= total || elapsedMs < 1500 || done / total < 0.02) return '';
+  const secs = Math.ceil((elapsedMs / 1000) * ((total - done) / done));
+  if (secs < 5) return 'a few seconds left';
+  if (secs < 60) return `about ${Math.ceil(secs / 5) * 5} s left`;
+  const mins = Math.ceil(secs / 60);
+  return mins < 60 ? `about ${mins} min left` : `about ${Math.floor(mins / 60)} h ${mins % 60} min left`;
+}
+
+/** MIME type of a picked cover image from its first bytes, or null if it is not a JPEG or PNG. */
+export function imageType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  return png.every((b, i) => bytes[i] === b) ? 'image/png' : null;
+}
+
+/**
+ * Which step of an export a progress label belongs to. With loudness processing the export is
+ * measuring, checking the result, then writing; without it there is only the writing.
+ */
+export function exportStep(label: string, loudness: boolean): { step: number; of: number } {
+  const of = loudness ? 3 : 1;
+  if (!loudness) return { step: 1, of };
+  return { step: /^Measuring/.test(label) ? 1 : /^Checking/.test(label) ? 2 : 3, of };
+}

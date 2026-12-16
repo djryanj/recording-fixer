@@ -9,6 +9,7 @@ pub mod adts;
 pub mod apple;
 #[cfg(windows)]
 pub mod apple_aac;
+pub mod cover;
 pub mod encoders;
 pub mod ffmpeg;
 pub mod options;
@@ -31,6 +32,8 @@ pub enum Error {
     Apple(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("cover art: {0}")]
+    Cover(String),
     #[error("cancelled")]
     Cancelled,
 }

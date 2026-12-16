@@ -425,6 +425,8 @@ struct MetadataDto {
     date: String,
     comment: String,
     track: String,
+    /// Path of a JPEG or PNG to embed as cover art (MP3 and AAC only; checked by the export).
+    cover: Option<String>,
 }
 
 impl From<MetadataDto> for Metadata {
@@ -438,6 +440,7 @@ impl From<MetadataDto> for Metadata {
             date: m.date,
             comment: m.comment,
             track: m.track,
+            cover: m.cover.filter(|c| !c.trim().is_empty()).map(Into::into),
         }
     }
 }
@@ -1253,12 +1256,32 @@ fn audio_state(pb: State<'_, Arc<Playback>>) -> PlaybackState {
     pb.state()
 }
 
+/// Checks a picked cover image (JPEG or PNG, not huge) and returns its bytes for the thumbnail.
+#[tauri::command]
+async fn cover_preview(path: String) -> Result<tauri::ipc::Response, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        export::cover::check(Path::new(&path)).map_err(|e| e.to_string())?;
+        std::fs::read(&path)
+            .map(tauri::ipc::Response::new)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    logged("checking cover art", result)
+}
+
 #[tauri::command]
 fn reveal_in_folder(path: String) -> Result<(), String> {
+    // Explorer parses its own command line: `/select,"path"` must reach it verbatim. Rust would quote
+    // the whole argument when the path has a space (so Explorer fell back to Documents), and
+    // Explorer also needs backslashes, which the export folder may not use.
     #[cfg(windows)]
-    let result = std::process::Command::new("explorer")
-        .arg(format!("/select,{path}"))
-        .spawn();
+    let result = {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer")
+            .raw_arg(format!("/select,\"{}\"", path.replace('/', "\\")))
+            .spawn()
+    };
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open")
         .args(["-R", &path])
@@ -1377,6 +1400,7 @@ pub fn run() {
             audio_volume,
             audio_state,
             reveal_in_folder,
+            cover_preview,
             log_location,
             read_log,
             log_ui,
