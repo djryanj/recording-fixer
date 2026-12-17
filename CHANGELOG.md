@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-17
+
 ### Changed
 
 - A newer version is now announced in a dialog that shows what is new, instead of only a small status-bar note. You can **Download…**, **Skip this version**, **Remind me tomorrow** or **Turn off update checks**. It waits until the editor and any export are closed, is announced again on the next start the same day (the old note vanished on a second start), and a check by hand in Settings overrides an earlier skip. Nothing new is sent anywhere: the choices stay on your computer (see the privacy policy).
@@ -84,6 +86,7 @@ First public version.
 - Preview playback does not include fades.
 - Installers, bundled ffmpeg and code signing are not set up yet.
 
-[Unreleased]: https://github.com/djryanj/recording-fixer/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/djryanj/recording-fixer/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/djryanj/recording-fixer/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/djryanj/recording-fixer/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/djryanj/recording-fixer/releases/tag/v0.1.0
