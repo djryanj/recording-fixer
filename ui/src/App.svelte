@@ -19,7 +19,7 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   import { applyTheme, loadTheme, nextTheme, themeLabel, type Theme } from './lib/theme';
   import { appVersion, ISSUES_URL, openLink } from './lib/about';
   import SettingsDialog from './lib/SettingsDialog.svelte';
-  import { checkForUpdate, checkIsDue } from './lib/updates';
+  import { cachedUpdate, checkForUpdate, checkIsDue, plainNotes, remindLater, setUpdateChecks, shouldPrompt, skipVersion, updateChecksEnabled } from './lib/updates';
   import Transport from './lib/Transport.svelte';
 
   interface FolderRow extends FolderInfo {
@@ -85,9 +85,56 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   onMount(() => void appVersion().then((v) => (appVer = v)));
   let update = $state<UpdateInfo | null>(null);
   // A quiet once-a-day look at GitHub's public release list; failures (offline, no curl) are not worth a message.
+  // A newer version found earlier is announced again on later starts (until it is installed, skipped or snoozed).
   onMount(() => {
+    void appVersion().then((running) => {
+      const earlier = cachedUpdate(running);
+      if (earlier && !update) update = earlier;
+    });
     if (checkIsDue()) void checkForUpdate().then((u) => (update = u)).catch(() => {});
   });
+  // Skipping and snoozing live in localStorage, which is not reactive: this makes the dialog re-evaluate.
+  let updatePrefs = $state(0);
+  /** The dialog was closed for this session (or acted on). */
+  let updateClosed = $state(false);
+  /** The user asked for it by pressing the status-bar button, whatever they chose earlier. */
+  let updateAsked = $state(false);
+  const showUpdate = $derived.by(() => {
+    void updatePrefs;
+    if (!update?.newer || !update.url) return false;
+    if (updateAsked) return true;
+    // Never in the way of work: wait until the list is showing and nothing is running.
+    return !updateClosed && updateChecksEnabled() && !busy && !modalOpen && !exportRun && shouldPrompt(update);
+  });
+  const updateNotes = $derived(plainNotes(update?.notes));
+  function closeUpdate() {
+    updateClosed = true;
+    updateAsked = false;
+    updatePrefs++;
+  }
+  function updateDownload() {
+    openLink(update!.url!);
+    closeUpdate();
+  }
+  function updateLater() {
+    remindLater();
+    closeUpdate();
+  }
+  function updateSkip() {
+    skipVersion(update!.latest!);
+    closeUpdate();
+  }
+  function updateTurnOff() {
+    setUpdateChecks(false);
+    closeUpdate();
+    say('ok', 'Update checks are off. You can turn them back on in Settings.');
+  }
+  /** Settings changed something about updates (a manual check, the switch, skipping): look again. */
+  function updatesChanged(u: UpdateInfo | null) {
+    if (u) update = u;
+    updateClosed = false;
+    updatePrefs++;
+  }
   let nextId = 0;
   let theme = $state<Theme>(loadTheme());
   function cycleTheme() {
@@ -291,6 +338,10 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   const isPlayingRow = (e: FileEntry) => audio.sourcePath === e.path && audio.state.playing;
 
   function onkeydown(ev: KeyboardEvent) {
+    if (showUpdate) {
+      if (ev.key === 'Escape') closeUpdate(); // "not now": it asks again next time
+      return;
+    }
     if (modalOpen || ev.key !== ' ') return;
     const tag = (ev.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'TEXTAREA') return;
@@ -481,7 +532,7 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
     {/if}
     <span class="grow"></span>
     {#if update?.newer && update.url}
-      <button class="ghost ver" onclick={() => openLink(update!.url!)} title="Opens the release page in your browser">
+      <button class="ghost ver update" onclick={() => (updateAsked = true)} title="What is new, and how to get it">
         <i class="led busy"></i> Update available: v{update.latest}
       </button>
     {/if}
@@ -556,6 +607,27 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
     </div>
   {/if}
 
+  {#if showUpdate && update}
+    <div class="backdrop" role="presentation">
+      <div class="dialog panel" role="dialog" aria-modal="true" aria-label="Update available">
+        <h2>Version {update.latest} is available</h2>
+        <p class="muted">You have version {update.current}. This app never updates itself: download the new installer and run it over the old one. Your recordings and settings are not touched.</p>
+        {#if updateNotes}
+          <div class="whatsnew">
+            <h3 class="label">What's new</h3>
+            <pre>{updateNotes}</pre>
+          </div>
+        {/if}
+        <div class="actions">
+          <button onclick={updateSkip} title="Do not announce this version again (a newer one will be)">Skip this version</button>
+          <button onclick={updateLater}>Remind me tomorrow</button>
+          <button class="primary" onclick={updateDownload}>Download…</button>
+        </div>
+        <button class="link" onclick={updateTurnOff}>Turn off update checks</button>
+      </div>
+    </div>
+  {/if}
+
   {#if showEditor}
     <Editor entries={selectedEntries} {tool} onclose={() => (showEditor = false)} onstart={doExport} onlocate={() => (showTools = true)} onsettings={() => (showAudio = true)} />
   {/if}
@@ -565,7 +637,7 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   {/if}
 
   {#if showTools}
-    <SettingsDialog {tool} userPath={userFfmpeg} onchoose={locateFfmpeg} onreset={resetFfmpeg} onaudio={() => { showTools = false; showAudio = true; }} onclose={() => (showTools = false)} />
+    <SettingsDialog onupdate={updatesChanged} {tool} userPath={userFfmpeg} onchoose={locateFfmpeg} onreset={resetFfmpeg} onaudio={() => { showTools = false; showAudio = true; }} onclose={() => (showTools = false)} />
   {/if}
 </main>
 
@@ -926,6 +998,32 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   }
   .status .ver:hover {
     color: var(--amber);
+  }
+  .status .ver.update {
+    color: var(--amber);
+    font-weight: 600;
+  }
+  .whatsnew pre {
+    margin: 4px 0 0;
+    max-height: 36vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+    font-size: 13px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+  }
+  .dialog .link {
+    justify-self: start;
+    background: none;
+    border: 0;
+    padding: 0;
+    min-height: 0;
+    color: var(--muted);
+    font-size: 12px;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .progress {
     display: flex;

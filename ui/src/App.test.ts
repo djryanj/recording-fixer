@@ -632,12 +632,122 @@ describe('updates and troubleshooting', () => {
     expect(screen.queryByText(/Update available/)).toBeNull();
   });
 
-  it('offers a newer version in the status bar and opens its release page', async () => {
+  const withNotes = { ...newer, notes: ['Release 0.2.0.', '', '### Added', '', '- A popup for new versions ([#60](https://github.com/x/pull/60)).', '', '### Installing', '', 'Windows: run the setup.'].join('\n') };
+  const dialog = () => screen.findByRole('dialog', { name: 'Update available' });
+  const stored = () => JSON.parse(localStorage.getItem('updateCheck.v1') ?? '{}');
+
+  it('announces a newer version in a dialog with what is new, and Download opens the release page', async () => {
+    const u = user();
+    await mount({ update: withNotes });
+    const d = await dialog();
+    expect(d).toHaveTextContent('Version 0.2.0 is available');
+    expect(d).toHaveTextContent('You have version 0.1.0');
+    expect(d).toHaveTextContent('• A popup for new versions.'); // tidied: no link markup, no PR reference
+    expect(d).not.toHaveTextContent('Installing'); // only the changelog part of the notes
+    await u.click(within(d).getByRole('button', { name: 'Download…' }));
+    await waitFor(() => expect(backend.of('plugin:opener|open_url').at(-1)).toMatchObject({ url: newer.url }));
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Update available: v0\.2\.0/ })).toBeInTheDocument(); // still there, quietly
+  });
+
+  it('says nothing in a dialog when up to date', async () => {
+    await mount();
+    await waitFor(() => expect(backend.of('check_for_update')).toHaveLength(1));
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+  });
+
+  it('"Skip this version" is remembered for that version only', async () => {
     const u = user();
     await mount({ update: newer });
-    const btn = await screen.findByRole('button', { name: /Update available: v0\.2\.0/ });
-    await u.click(btn);
-    await waitFor(() => expect(backend.of('plugin:opener|open_url').at(-1)).toMatchObject({ url: newer.url }));
+    await u.click(within(await dialog()).getByRole('button', { name: 'Skip this version' }));
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+    expect(stored().skipped).toBe('0.2.0');
+    document.body.innerHTML = '';
+    localStorage.setItem('updateCheck.v1', JSON.stringify({ ...stored(), lastChecked: 0 }));
+    await mount({ update: newer });
+    await waitFor(() => expect(backend.of('check_for_update')).toHaveLength(1));
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument(); // same version: quiet
+    document.body.innerHTML = '';
+    localStorage.setItem('updateCheck.v1', JSON.stringify({ ...stored(), lastChecked: 0 }));
+    await mount({ update: { ...newer, latest: '0.3.0' } });
+    expect(await dialog()).toHaveTextContent('Version 0.3.0'); // a later release is announced
+  });
+
+  it('"Remind me tomorrow" quiets it for a day', async () => {
+    const u = user();
+    await mount({ update: newer });
+    await u.click(within(await dialog()).getByRole('button', { name: 'Remind me tomorrow' }));
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+    expect(stored().remindAfter).toBeGreaterThan(Date.now() + 23 * 3600_000);
+  });
+
+  it('"Turn off update checks" switches the check off and says how to undo it', async () => {
+    const u = user();
+    await mount({ update: newer });
+    await u.click(within(await dialog()).getByRole('button', { name: 'Turn off update checks' }));
+    expect(stored().enabled).toBe(false);
+    expect(await screen.findByText(/Update checks are off/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+  });
+
+  it('Escape closes it for now without remembering anything', async () => {
+    const u = user();
+    await mount({ update: newer });
+    await dialog();
+    await u.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+    expect(stored().skipped).toBeUndefined();
+    expect(stored().remindAfter).toBeUndefined();
+  });
+
+  it('is announced again on the next start the same day, from the saved answer, without asking GitHub', async () => {
+    localStorage.setItem('updateCheck.v1', JSON.stringify({ lastChecked: Date.now() - 60_000, last: newer }));
+    await mount();
+    expect(await dialog()).toHaveTextContent('Version 0.2.0 is available');
+    expect(backend.of('check_for_update')).toHaveLength(0);
+  });
+
+  it('ignores a saved answer from before the app was updated', async () => {
+    localStorage.setItem('updateCheck.v1', JSON.stringify({ lastChecked: Date.now() - 60_000, last: { ...newer, current: '0.0.9' } }));
+    await mount();
+    await waitFor(() => expect(backend.of('plugin:app|version')).not.toHaveLength(0));
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Update available/)).toBeNull();
+  });
+
+  it('does not appear while checks are switched off, even from a saved answer', async () => {
+    localStorage.setItem('updateCheck.v1', JSON.stringify({ enabled: false, last: newer }));
+    await mount();
+    await waitFor(() => expect(backend.of('plugin:app|version')).not.toHaveLength(0));
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument();
+  });
+
+  it('waits for the editor to close instead of interrupting', async () => {
+    const u = user();
+    backend = installBackend(h.invoke, { update: newer });
+    const real = h.invoke.getMockImplementation()!;
+    let finishCheck!: () => void;
+    h.invoke.mockImplementation((cmd: string, args: Record<string, unknown>) =>
+      cmd === 'check_for_update' ? new Promise((r) => (finishCheck = () => r(newer))) : real(cmd, args),
+    );
+    render(App);
+    await screen.findByText('Serato Recording 1.aif');
+    await u.click(within(rowFor('Serato Recording 2.aif')).getByRole('checkbox'));
+    await u.click(screen.getByRole('button', { name: 'Edit & export…' }));
+    await screen.findByRole('dialog', { name: 'Editor' });
+    finishCheck(); // the slow check comes back while the editor is open
+    await screen.findByRole('button', { name: /Update available: v0\.2\.0/ }); // known, but...
+    expect(screen.queryByRole('dialog', { name: 'Update available' })).not.toBeInTheDocument(); // ...not in the way
+    await u.click(screen.getByRole('button', { name: 'Close editor' }));
+    expect(await dialog()).toHaveTextContent('Version 0.2.0 is available');
+  });
+
+  it('the status-bar button brings the dialog back, even after skipping', async () => {
+    const u = user();
+    await mount({ update: newer });
+    await u.click(within(await dialog()).getByRole('button', { name: 'Skip this version' }));
+    await u.click(screen.getByRole('button', { name: /Update available: v0\.2\.0/ }));
+    expect(await dialog()).toHaveTextContent('Version 0.2.0 is available');
   });
 
   it('does not ask at all when switched off, or when it already asked today', async () => {
@@ -669,6 +779,18 @@ describe('updates and troubleshooting', () => {
     expect(JSON.parse(localStorage.getItem('updateCheck.v1')!).enabled).toBe(false);
     await u.click(within(sec).getByRole('button', { name: 'Privacy policy' }));
     await waitFor(() => expect(backend.of('plugin:opener|open_url').at(-1)).toMatchObject({ url: 'https://github.com/djryanj/recording-fixer/blob/main/PRIVACY.md' }));
+  });
+
+  it('Settings: a check by hand overrides an earlier skip, and a skip can be undone there', async () => {
+    const u = user();
+    localStorage.setItem('updateCheck.v1', JSON.stringify({ lastChecked: Date.now(), skipped: '0.2.0' }));
+    await mount({ update: newer });
+    const sec = within(await open()).getByRole('region', { name: 'Updates and privacy' });
+    expect(sec).toHaveTextContent('You chose to skip version 0.2.0');
+    await u.click(within(sec).getByRole('button', { name: 'Check now' }));
+    expect(await within(sec).findByRole('status')).toHaveTextContent('Version 0.2.0 is available');
+    expect(stored().skipped).toBeUndefined();
+    expect(sec).not.toHaveTextContent('You chose to skip');
   });
 
   it('Settings says plainly when the check could not be made', async () => {

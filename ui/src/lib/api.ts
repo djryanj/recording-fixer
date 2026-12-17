@@ -43,6 +43,8 @@ export interface UpdateInfo {
   latest: string | null;
   url: string | null;
   newer: boolean;
+  /** The release's own notes (plain text from the public release list), for a newer release. */
+  notes?: string | null;
 }
 
 export interface Clip {

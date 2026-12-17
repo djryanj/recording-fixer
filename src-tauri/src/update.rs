@@ -3,8 +3,9 @@
 //! What is sent: an HTTPS GET for the public GitHub release list of this project, with a fixed
 //! User-Agent (GitHub requires one) that carries no version, OS or identifier of any kind. No
 //! cookies, no account, no token, and curl's config files are ignored. GitHub necessarily sees the
-//! IP address of any web request; this app adds nothing to it and keeps no record of the answer
-//! beyond the time of the last check, stored on this computer. See PRIVACY.md.
+//! IP address of any web request; this app adds nothing to it. What the UI remembers (the time of
+//! the last check, the newest release it was told about and the user's skip/snooze choices) stays
+//! on this computer. See PRIVACY.md.
 //!
 //! curl (included in Windows 10+ and macOS) does the transfer, so no HTTP/TLS stack is linked in
 //! and the system's certificate store and proxy settings apply, the same way ffmpeg is a subprocess.
@@ -22,7 +23,12 @@ pub struct UpdateInfo {
     pub latest: Option<String>,
     pub url: Option<String>,
     pub newer: bool,
+    /// The release's own notes (plain text from the public release list), for a newer release only.
+    pub notes: Option<String>,
 }
+
+/// Enough for a release's highlights; the full notes are on the release page.
+const NOTES_LIMIT: usize = 4000;
 
 #[derive(Deserialize)]
 struct Release {
@@ -32,6 +38,8 @@ struct Release {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    body: Option<String>,
 }
 
 /// `(major, minor, patch)` and whether it carries a pre-release suffix ("1.2.3-beta.1").
@@ -81,7 +89,24 @@ fn interpret(json: &str, current: &str) -> Result<UpdateInfo, String> {
         latest: Some(release.tag_name.trim_start_matches(['v', 'V']).into()),
         url: Some(release.html_url),
         newer,
+        notes: if newer {
+            notes_from(release.body.as_deref())
+        } else {
+            None
+        },
     })
+}
+
+fn notes_from(body: Option<&str>) -> Option<String> {
+    let body = body?.trim();
+    if body.is_empty() {
+        return None;
+    }
+    if body.chars().count() <= NOTES_LIMIT {
+        return Some(body.to_string());
+    }
+    let cut: String = body.chars().take(NOTES_LIMIT - 1).collect();
+    Some(format!("{}…", cut.trim_end()))
 }
 
 fn fetch() -> Result<Option<String>, String> {
@@ -142,6 +167,7 @@ pub fn check(current: &str) -> Result<UpdateInfo, String> {
             latest: None,
             url: None,
             newer: false,
+            notes: None,
         }),
     }
 }
@@ -174,7 +200,7 @@ mod tests {
     }
 
     fn reply(tag: &str, url: &str, extra: &str) -> String {
-        format!(r#"{{"tag_name":"{tag}","html_url":"{url}"{extra},"body":"ignored"}}"#)
+        format!(r#"{{"tag_name":"{tag}","html_url":"{url}"{extra},"body":"What is new"}}"#)
     }
 
     #[test]
@@ -187,9 +213,37 @@ mod tests {
                 current: "0.1.0".into(),
                 latest: Some("0.2.0".into()),
                 url: Some(url),
-                newer: true
+                newer: true,
+                notes: Some("What is new".into()),
             }
         );
+    }
+
+    #[test]
+    fn notes_are_only_passed_on_for_a_newer_release() {
+        let url = format!("{REPO}/releases/tag/v0.1.0");
+        let info = interpret(&reply("v0.1.0", &url, ""), "0.1.0").unwrap();
+        assert!(!info.newer);
+        assert_eq!(info.notes, None);
+    }
+
+    #[test]
+    fn long_notes_are_cut_on_a_character_boundary() {
+        let url = format!("{REPO}/releases/tag/v0.2.0");
+        let body = "é".repeat(NOTES_LIMIT);
+        let json = format!(r#"{{"tag_name":"v0.2.0","html_url":"{url}","body":"{body}"}}"#);
+        let notes = interpret(&json, "0.1.0").unwrap().notes.unwrap();
+        assert!(notes.chars().count() <= NOTES_LIMIT);
+        assert!(notes.chars().all(|c| c == 'é' || c == '…'));
+    }
+
+    #[test]
+    fn a_missing_or_blank_body_means_no_notes() {
+        let url = format!("{REPO}/releases/tag/v0.2.0");
+        let none = format!(r#"{{"tag_name":"v0.2.0","html_url":"{url}"}}"#);
+        assert_eq!(interpret(&none, "0.1.0").unwrap().notes, None);
+        let blank = format!(r#"{{"tag_name":"v0.2.0","html_url":"{url}","body":"  \n "}}"#);
+        assert_eq!(interpret(&blank, "0.1.0").unwrap().notes, None);
     }
 
     #[test]
