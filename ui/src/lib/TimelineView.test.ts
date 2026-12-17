@@ -259,6 +259,38 @@ describe('timeline interaction', () => {
       expect(px()).toBeLessThan(before * 1.02);
     });
 
+    const scroller = () => canvas().closest('.scroller') as HTMLElement;
+
+    it('zooming keeps the playhead in the middle of the view, wherever the pointer is', async () => {
+      backend = installBackend(h.invoke);
+      render(Harness, { clips: [clip(1, 100)], playheadSecs: 50, onselect: vi.fn(), onseek: vi.fn(), onchange: vi.fn() });
+      await tick();
+      await wheel(-100);
+      await wheel(-100);
+      await waitFor(() => expect(scroller().scrollLeft).toBeCloseTo(50 * px() - 500, 0));
+    });
+
+    it('a burst of zoom events lands on the same place as one step at a time (no drift)', async () => {
+      backend = installBackend(h.invoke);
+      render(Harness, { clips: [clip(1, 100)], playheadSecs: 50, onselect: vi.fn(), onseek: vi.fn(), onchange: vi.fn() });
+      await tick();
+      const fitted = px();
+      for (let i = 0; i < 6; i++) wheel(-60); // no await between them, like a trackpad
+      await waitFor(() => expect(px()).toBeGreaterThan(fitted * 2));
+      await waitFor(() => expect(scroller().scrollLeft).toBeCloseTo(50 * px() - 500, 0));
+    });
+
+    it('a pinch also zooms about the playhead', async () => {
+      backend = installBackend(h.invoke);
+      render(Harness, { clips: [clip(1, 100)], playheadSecs: 50, onselect: vi.fn(), onseek: vi.fn(), onchange: vi.fn() });
+      await tick();
+      await touch('pointerdown', 1, 100);
+      await touch('pointerdown', 2, 200);
+      await touch('pointermove', 2, 500);
+      await waitFor(() => expect(px()).toBeGreaterThan(2));
+      await waitFor(() => expect(scroller().scrollLeft).toBeCloseTo(50 * px() - 500, 0));
+    });
+
     it('spreading two fingers zooms in, pinching them together zooms back out', async () => {
       const props = await setup();
       const fitted = px();

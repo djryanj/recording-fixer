@@ -36,7 +36,8 @@
   import TagsPanel from './TagsPanel.svelte';
   import Timeline from './Timeline.svelte';
   import Transport from './Transport.svelte';
-  import { frames, locate, move, removeAt, snapToFrame, splitAt, toBackend, totalSecs, trimEnd, trimStart, type TClip } from './timeline';
+  import { frames, locate, move, removeAt, scrubFrames, snapToFrame, splitAt, toBackend, totalSecs, trimEnd, trimStart, type TClip } from './timeline';
+  import { History } from './history';
 
   interface Props {
     entries: FileEntry[];
@@ -247,7 +248,26 @@
 
   // ---- editing actions -----------------------------------------------------
 
-  const replace = (c: TClip) => (clips = clips.map((x) => (x.id === c.id ? c : x)));
+  // Every edit goes through commit() so it can be undone; the clip list is replaced, never mutated.
+  const history = new History<TClip[]>();
+  let historyTick = $state(0); // History is not reactive; this makes the buttons follow it
+  function commit(next: TClip[], key?: string) {
+    history.record(clips, next, key);
+    clips = next;
+    historyTick++;
+  }
+  function restore(to: TClip[] | undefined) {
+    if (!to) return;
+    clips = to;
+    if (!to.some((c) => c.id === selectedId)) selectedId = to[0]?.id ?? null;
+    historyTick++;
+  }
+  const undo = () => restore(history.undo(clips));
+  const redo = () => restore(history.redo(clips));
+  const canUndo = $derived(historyTick >= 0 && history.canUndo);
+  const canRedo = $derived(historyTick >= 0 && history.canRedo);
+
+  const replace = (c: TClip) => commit(clips.map((x) => (x.id === c.id ? c : x)));
 
   function seek(secs: number) {
     const s = snapToFrame(clips, secs); // always a whole sample frame
@@ -258,7 +278,7 @@
   function split() {
     if (!at || !canSplit) return;
     const id = nextId++;
-    clips = splitAt(clips, at.index, at.sourceFrame, id);
+    commit(splitAt(clips, at.index, at.sourceFrame, id));
   }
   function trimStartHere() {
     if (at) replace(trimStart(clips[at.index], at.sourceFrame));
@@ -272,7 +292,7 @@
     const index = selectedIndex;
     const next = removeAt(clips, index);
     if (next === clips) return;
-    clips = next;
+    commit(next);
     selectedId = next[Math.min(index, next.length - 1)].id;
   }
   // Drag a row's grip to reorder. Pointer events, not HTML5 drag-and-drop, so it behaves the same in every webview.
@@ -299,24 +319,36 @@
   }
   function gripUp() {
     if (!drag) return;
-    clips = move(clips, drag.from, drag.over);
+    commit(move(clips, drag.from, drag.over));
     drag = null;
   }
   function gripKey(e: KeyboardEvent, i: number) {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
     const to = i + (e.key === 'ArrowUp' ? -1 : 1);
-    clips = move(clips, i, to);
+    commit(move(clips, i, to));
     queueMicrotask(() => rowsEl?.querySelectorAll<HTMLElement>('.grip')[Math.max(0, Math.min(to, clips.length - 1))]?.focus());
   }
-  const shift = (d: number) => (clips = move(clips, selectedIndex, selectedIndex + d));
+  const shift = (d: number) => commit(move(clips, selectedIndex, selectedIndex + d));
   const resetTrim = () => selected && replace({ ...selected, start: 0, end: selected.total });
 
   function onkeydown(e: KeyboardEvent) {
     const tag = (e.target as HTMLElement).tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    // Ctrl moves by exactly one sample frame, for lining up joins.
-    const step = e.ctrlKey ? 1 / (at ? clips[at.index].rate : 44100) : e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' || k === 'y') {
+        e.preventDefault();
+        if (k === 'y' || e.shiftKey) redo();
+        else undo();
+        return;
+      }
+    }
+    // The step follows the zoom: a few pixels' worth of time, down to one sample frame (Ctrl: always one).
+    const rate = at ? clips[at.index].rate : 44100;
+    const stepFrames = scrubFrames(pxPerSec, rate, { shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey });
+    // Aim for the middle of the target frame so float rounding cannot make the snap fall back a frame.
+    const scrub = (dir: 1 | -1) => seek((Math.round(playhead * rate) + dir * stepFrames + 0.5) / rate);
     switch (e.key) {
       case ' ':
         void audio.toggle();
@@ -336,10 +368,10 @@
         trimEndHere();
         break;
       case 'ArrowLeft':
-        seek(playhead - step);
+        scrub(-1);
         break;
       case 'ArrowRight':
-        seek(playhead + step);
+        scrub(1);
         break;
       case 'Home':
         seek(0);
@@ -406,13 +438,17 @@
       bind:this={timeline}
       onselect={(id) => (selectedId = id)}
       onseek={seek}
-      onchange={(c) => (clips = c)}
+      onchange={(c) => commit(c, c.length === clips.length && c.every((x, i) => x.id === clips[i].id) ? 'trim' : undefined)}
     />
   </section>
 
   <div class="deck"><Transport compact {onsettings} /></div>
 
   <div class="tools" role="toolbar" aria-label="Timeline tools">
+    <span class="label">Edit</span>
+    <button onclick={undo} disabled={!canUndo} title="Undo the last edit (Ctrl+Z)">Undo</button>
+    <button onclick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z or Ctrl+Y)">Redo</button>
+    <span class="sep"></span>
     <span class="label">Zoom</span>
     <button class="icon" onclick={() => timeline?.zoomBy(0.8)} aria-label="Zoom out" title="Zoom out (−, or pinch / Ctrl+wheel)">−</button>
     <button class="icon" onclick={() => timeline?.zoomBy(1.25)} aria-label="Zoom in" title="Zoom in (+, or pinch / Ctrl+wheel)">+</button>
@@ -427,7 +463,7 @@
     <button onclick={remove} disabled={!selected || clips.length < 2} title="Remove the selected clip from the result (Delete)">Remove clip</button>
     <button onclick={resetTrim} disabled={!selected || (selected.start === 0 && selected.end === selected.total)}>Reset trim</button>
     <span class="sep"></span>
-    <span class="mono muted playpos" title="The playhead's sample frame in the clip under it (Ctrl+Left / Right moves one sample)">{at ? `clip ${at.index + 1} · sample ${at.sourceFrame.toLocaleString()}` : '—'}</span>
+    <span class="mono muted playpos" title="The playhead's sample frame in the clip under it (Ctrl+Left / Right moves one sample; the plain arrows follow the zoom)">{at ? `clip ${at.index + 1} · sample ${at.sourceFrame.toLocaleString()}` : '—'}</span>
     <span class="spacer"></span>
     <span class="hint muted"><b>Click</b> a waveform to put the playhead there (then split or trim, or press Space to play) · <b>drag across</b> it or <b>pinch</b> to zoom (down to single samples) · <b>drag a clip's name bar</b> (or its ⠿ grip in the list) to reorder · drag its <b>edges</b> to trim</span>
   </div>

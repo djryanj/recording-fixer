@@ -88,7 +88,8 @@ Select one or more recordings and press **Edit & export…**. The editor shows e
 
 - **Click** the waveform (or the ruler) to put the playhead there; if the audio is playing it carries on from that point. **Space** plays and pauses.
 - **Drag across** a waveform to zoom to that stretch. **Ctrl + mouse wheel** zooms at the pointer, the wheel scrolls, **Fit** shows everything. You can zoom right down to single samples.
-- Arrow keys move the playhead (hold **Shift** for 10 seconds, **Alt** for 0.1 s).
+- Arrow keys move the playhead by a few pixels of the timeline, so a press is a big step when zoomed out and shrinks as you zoom in, down to a single sample when zoomed right in (hold **Shift** for ten times as far, **Alt** for a tenth, **Ctrl** for exactly one sample).
+- Zooming (the **+** and **−** buttons and keys, a pinch, or Ctrl+wheel) keeps the playhead in the middle of the view. Drag across a waveform to zoom to just that stretch instead.
 
 ### Cutting
 
@@ -97,6 +98,7 @@ Select one or more recordings and press **Edit & export…**. The editor shows e
 | **Trim** the start or end of a clip | Drag its edge, or **Trim start here** / **Trim end here** at the playhead.                       |
 | **Split** a clip in two             | Put the playhead where you want the cut and press **Split at playhead** (`S`).                   |
 | **Cut a section out**               | Split at the start, split at the end, then select the middle piece and **Remove** it (`Delete`). |
+| **Undo / redo** an edit           | **Undo** and **Redo** buttons, or `Ctrl+Z` and `Ctrl+Shift+Z` (`Ctrl+Y`). Covers split, trim, remove and reorder. |
 | **Reorder** clips                   | Drag the clip by its name bar at the top.                                                        |
 | Type an exact position              | Edit the time fields, or enter `#12345` for sample number 12345.                                 |
 

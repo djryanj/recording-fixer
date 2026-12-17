@@ -7,6 +7,7 @@ import {
   niceTickStep,
   place,
   removeAt,
+  scrubFrames,
   snapToFrame,
   splitAt,
   toBackend,
@@ -168,5 +169,25 @@ describe('fadeCurve', () => {
     expect(fadeCurve(7)).toBe(1);
     const xs = Array.from({ length: 101 }, (_, i) => fadeCurve(i / 100));
     expect(xs.every((v, i) => i === 0 || v >= xs[i - 1])).toBe(true);
+  });
+});
+describe('scrubFrames (arrow-key step follows the zoom)', () => {
+  const R = 44100;
+  it('is one sample frame once zoomed in far enough that a frame is several pixels wide', () => {
+    expect(scrubFrames(R * 40, R, {})).toBe(1);
+    expect(scrubFrames(R * 8, R, {})).toBe(1);
+  });
+  it('grows as you zoom out, about a fixed number of pixels per press', () => {
+    // 100 px per second: 8 px is 0.08 s
+    expect(scrubFrames(100, R, {})).toBe(Math.round(0.08 * R));
+    // 10 px per second: 0.8 s
+    expect(scrubFrames(10, R, {})).toBe(Math.round(0.8 * R));
+    expect(scrubFrames(10, R, {})).toBeGreaterThan(scrubFrames(100, R, {}));
+  });
+  it('Shift takes ten times as big a step, Ctrl is always exactly one frame, Alt a tenth (never below a frame)', () => {
+    expect(scrubFrames(100, R, { shift: true })).toBe(Math.round(0.8 * R));
+    expect(scrubFrames(100, R, { ctrl: true })).toBe(1);
+    expect(scrubFrames(10, R, { alt: true })).toBe(Math.round(0.08 * R));
+    expect(scrubFrames(R * 40, R, { alt: true })).toBe(1);
   });
 });

@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { Builder, By, until } from 'selenium-webdriver';
+import { Builder, By, Key, until } from 'selenium-webdriver';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -365,6 +365,81 @@ describe('the real app', () => {
       await find("//div[@aria-label='Editor']");
       await editorScenario(t);
       await sampleScenario(longA);
+    } finally {
+      rmSync(longA, { force: true });
+      rmSync(longB, { force: true });
+    }
+  });
+
+  it('in the editor: undo and redo edits, zoom about the playhead, arrow keys follow the zoom', async () => {
+    const longA = join(work, 'Long A.aif');
+    const longB = join(work, 'Long B.aif');
+    writeFileSync(longA, aiff({ seconds: 60, hz: 300 }));
+    writeFileSync(longB, aiff({ seconds: 60, hz: 500 }));
+    try {
+      await rescan();
+      await tickRow('Long A.aif');
+      await tickRow('Long B.aif');
+      await clickXp(XP.button('Combine & export…'));
+      await find("//div[@aria-label='Editor']");
+      const body = driver.findElement(By.css('body'));
+      const clipCount = async () => (await driver.findElements(By.css('.rows .clip'))).length;
+      const editor = (rest) => clickXp("//div[@aria-label='Editor']" + rest);
+      await untilText(/2:00/);
+
+      // --- undo / redo: remove a clip by mistake and get it back ---
+      assert.equal(await clipCount(), 2);
+      await editor(XP.button('Remove clip'));
+      await driver.wait(async () => (await clipCount()) === 1, 5000, 'the clip to be removed');
+      await editor(XP.button('Undo'));
+      await driver.wait(async () => (await clipCount()) === 2, 5000, 'Undo to bring the clip back');
+      await editor(XP.button('Redo'));
+      await driver.wait(async () => (await clipCount()) === 1, 5000, 'Redo to remove it again');
+      await body.sendKeys(Key.chord(Key.CONTROL, 'z'));
+      await driver.wait(async () => (await clipCount()) === 2, 5000, 'Ctrl+Z to bring the clip back');
+      await body.sendKeys(Key.chord(Key.CONTROL, 'y'));
+      await driver.wait(async () => (await clipCount()) === 1, 5000, 'Ctrl+Y to redo');
+      await body.sendKeys(Key.chord(Key.CONTROL, 'z'));
+      await driver.wait(async () => (await clipCount()) === 2, 5000);
+
+      // --- put the playhead about 30% along (36 s) and stop any playback it starts ---
+      const canvas = await driver.findElement(By.css("canvas[data-testid='timeline']"));
+      const rect = await canvas.getRect();
+      await driver.actions({ async: true }).move({ x: Math.round(rect.x + rect.width * 0.3), y: Math.round(rect.y + 90) }).press().release().perform();
+      await driver.sleep(500);
+      const pause = await driver.findElements(By.xpath("//div[@aria-label='Editor']//button[@aria-label='Pause']"));
+      if (pause.length) await pause[0].click();
+      const sample = async () => Number((await driver.findElement(By.css('.playpos')).getText()).match(/sample ([\d,]+)/)[1].replace(/,/g, ''));
+      const start = await sample();
+      assert.ok(start > 44100 * 30 && start < 44100 * 42, `playhead near 36 s, got sample ${start}`);
+
+      // --- zoom in with the button: the playhead stays in the middle of the view ---
+      const geometry = () => driver.executeScript("const s = document.querySelector('.scroller'); return [s.scrollLeft, s.clientWidth, s.scrollWidth]");
+      for (let i = 0; i < 4; i++) await editor("//button[@aria-label='Zoom in']");
+      await driver.wait(async () => (await geometry())[2] > (await geometry())[1] * 2, 5000, 'the timeline to zoom in');
+      await driver.sleep(300);
+      const [left, view, wide] = await geometry();
+      const centre = (left + view / 2) / wide; // where in the whole 2:00 the view is centred
+      assert.ok(Math.abs(centre - start / 44100 / 120) < 0.01, `view centre ${centre.toFixed(3)} should be at the playhead ${(start / 44100 / 120).toFixed(3)}`);
+
+      // --- arrow keys: a large step zoomed out, exactly one sample frame zoomed right in ---
+      await editor(XP.button('Fit'));
+      await driver.wait(async () => { const [, v, w] = await geometry(); return w <= v + 2; }, 5000);
+      await body.sendKeys(Key.ARROW_RIGHT);
+      await driver.wait(async () => (await sample()) > start, 5000, 'the arrow key to move the playhead');
+      assert.ok((await sample()) - start > 10000, `zoomed out an arrow press is a big step (moved ${(await sample()) - start} samples)`);
+
+      await driver.executeScript(
+        "const s = document.querySelector('.scroller');" +
+          'for (let i = 0; i < 40; i++) s.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: -1000, clientX: 300, bubbles: true, cancelable: true }));',
+      );
+      await driver.sleep(600);
+      const here = await sample();
+      await body.sendKeys(Key.ARROW_RIGHT);
+      await driver.wait(async () => (await sample()) !== here, 5000, 'the arrow key to move the playhead');
+      assert.equal((await sample()) - here, 1, 'zoomed right in an arrow press is exactly one sample');
+      await body.sendKeys(Key.ARROW_LEFT, Key.ARROW_LEFT);
+      await driver.wait(async () => (await sample()) === here - 1, 5000, 'two presses back');
     } finally {
       rmSync(longA, { force: true });
       rmSync(longB, { force: true });
