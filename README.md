@@ -19,7 +19,7 @@ Found a problem? Please [open an issue](https://github.com/djryanj/recording-fix
 
 ![The editor: a waveform timeline, with the loudness graph underneath and the Loudness settings beside the clip list](docs/images/loudness.png)
 
-Early version. Mixed-sample-rate joins are not built yet; see [docs/FEATURES.md](docs/FEATURES.md).
+Early version. Mixed-sample-rate joins are not built yet; see [docs/FEATURES.md](docs/FEATURES.md) and, for what is planned next, [docs/ROADMAP.md](docs/ROADMAP.md).
 
 The pictures use made-up test recordings (kicks, bass and beeps), not real music. The app also has a light theme:
 

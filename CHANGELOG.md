@@ -8,11 +8,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
-- A newer version is now announced in a dialog that shows what is new, instead of only a small status-bar note. You can **Download…**, **Skip this version**, **Remind me tomorrow** or **Turn off update checks**. It waits until the editor and any export are closed, is announced again on the next start the same day (the old note vanished on a second start), and a check by hand in Settings overrides an earlier skip. Nothing new is sent anywhere: the choices stay on your computer (see the privacy policy).
+- A newer version is now announced in a dialog that shows what is new, instead of only a small status-bar note. You can **Download…**, **Skip this version**, **Remind me tomorrow** or **Turn off update checks**. It waits until the editor and any export are closed, is announced again on the next start the same day (the old note vanished on a second start), and a check by hand in Settings overrides an earlier skip. Nothing new is sent anywhere: the choices stay on your computer (see the privacy policy). ([#58](https://github.com/djryanj/recording-fixer/pull/58))
 
 ### Fixed
 
-- The release notes lost the word `no-ffmpeg` in the installing text, because the release workflow let the shell swallow it.
+- The release notes lost the word `no-ffmpeg` in the installing text, because the release workflow let the shell swallow it. ([#58](https://github.com/djryanj/recording-fixer/pull/58))
 
 ## [0.2.0] - 2026-12-16
 
