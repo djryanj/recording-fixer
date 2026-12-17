@@ -239,6 +239,47 @@ describe('editing', () => {
     expect(clipRows()).toHaveLength(1);
   });
 
+  it('undo brings back a deleted clip, redo removes it again', async () => {
+    const u = user();
+    mount([two, one]);
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await u.click(screen.getByRole('button', { name: 'Remove clip' }));
+    expect(clipRows()).toHaveLength(1);
+    await u.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(clipRows()).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await u.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(clipRows()).toHaveLength(1);
+  });
+
+  it('Ctrl+Z undoes and Ctrl+Shift+Z / Ctrl+Y redo, step by step', async () => {
+    const u = user();
+    mount([one]);
+    playheadAt(1800, 3600);
+    await u.keyboard('s');
+    await u.keyboard('{Delete}');
+    expect(clipRows()).toHaveLength(1);
+    await u.keyboard('{Control>}z{/Control}');
+    expect(clipRows()).toHaveLength(2);
+    await u.keyboard('{Control>}z{/Control}');
+    expect(clipRows()).toHaveLength(1);
+    await u.keyboard('{Control>}y{/Control}');
+    expect(clipRows()).toHaveLength(2);
+    await u.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+    expect(clipRows()).toHaveLength(1);
+  });
+
+  it('undo restores a trim made by typing a time', async () => {
+    const u = user();
+    mount([one]);
+    const before = startInput(1).value;
+    await u.clear(startInput(1));
+    await u.type(startInput(1), '10:00{Enter}');
+    expect(startInput(1).value).not.toBe(before);
+    await u.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(startInput(1).value).toBe(before);
+  });
+
   it('Space toggles playback and the arrows move the playhead', async () => {
     const u = user();
     mount([one]);
@@ -246,10 +287,25 @@ describe('editing', () => {
     await waitFor(() => expect(audio.state.loaded).toBe(true));
     await u.keyboard(' ');
     await waitFor(() => expect(backend.of('audio_play')).toHaveLength(1));
+    // Zoomed out to fit 1 h in 1000 px, one press is 8 px of time (28.9 s); Shift is ten times that.
+    const px = (1000 - 2) / 3600;
     await u.keyboard('{ArrowRight}');
-    await waitFor(() => expect(backend.of('audio_seek').at(-1)).toEqual({ secs: 101 }));
+    await waitFor(() => expect(backend.of('audio_seek').at(-1)).toEqual({ secs: expect.closeTo(100 + 8 / px, 3) }));
     await u.keyboard('{Shift>}{ArrowLeft}{/Shift}');
-    await waitFor(() => expect(backend.of('audio_seek').at(-1)).toEqual({ secs: 91 }));
+    await waitFor(() => expect(backend.of("audio_seek").at(-1)).toEqual({ secs: 0 })); // 289 s back from 129 s clamps at the start
+  });
+
+  it('zoomed right in, an arrow press moves exactly one sample frame', async () => {
+    const u = user();
+    mount([one], SAMPLE_TOOL, 3600);
+    playheadAt(100, 3600);
+    await waitFor(() => expect(audio.state.loaded).toBe(true));
+    for (let i = 0; i < 90; i++) await u.keyboard('+');
+    const last = () => (backend.of('audio_seek').at(-1) as { secs: number }).secs * 44100;
+    await u.keyboard('{ArrowRight}');
+    await waitFor(() => expect(last()).toBeCloseTo(100 * 44100 + 1, 5));
+    await u.keyboard('{ArrowLeft}{ArrowLeft}');
+    await waitFor(() => expect((backend.of('audio_seek').at(-1) as { secs: number }).secs * 44100).toBeCloseTo(100 * 44100 - 1, 5));
   });
 
   it('Ctrl+arrow moves the playhead by exactly one sample frame and the position is shown', async () => {

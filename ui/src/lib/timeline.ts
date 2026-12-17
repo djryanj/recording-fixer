@@ -142,3 +142,18 @@ export function snapToFrame(cs: TClip[], t: number): number {
 export function fadeCurve(t: number): number {
   return Math.sin(Math.min(1, Math.max(0, t)) * (Math.PI / 2));
 }
+
+/** How far one arrow-key press moves the playhead, in pixels on screen. */
+export const SCRUB_PX = 8;
+
+/**
+ * Frames to move per arrow press at the current zoom: about SCRUB_PX pixels' worth of time, so the
+ * step shrinks as you zoom in and is exactly one sample frame once a frame is that wide. Shift is ten
+ * times that, Alt a tenth; Ctrl is always a single frame.
+ */
+export function scrubFrames(pxPerSec: number, rate: number, mods: { shift?: boolean; ctrl?: boolean; alt?: boolean }): number {
+  if (mods.ctrl) return 1;
+  const base = (SCRUB_PX / Math.max(pxPerSec, 1e-9)) * rate;
+  const scaled = mods.shift ? base * 10 : mods.alt ? base / 10 : base;
+  return Math.max(1, Math.round(scaled));
+}

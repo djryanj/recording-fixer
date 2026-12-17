@@ -39,7 +39,7 @@ Serato writes an AIFF header with zeroed placeholders (file size, number of samp
 4. In the editor:
    - The **timeline** shows every clip's waveform end to end, ordered by recording time. Click it to move the **playhead** (and the audio jumps there); drag a clip's edges to trim; drag a clip sideways to reorder; Ctrl+wheel zooms and the wheel scrolls.
    - **Space** plays and pauses what you are hearing, including your edits as you make them. The transport shows the position, level meters, volume and the current output.
-   - **Split at playhead** cuts a clip in two (then **Remove** the part you don't want, which is how you cut out a section). **Trim start/end here** drops everything before/after the playhead. Keys: `S` split, `[` `]` trim, arrows move the playhead (Shift ±10 s, Alt ±0.1 s), `Delete` removes.
+   - **Split at playhead** cuts a clip in two (then **Remove** the part you don't want, which is how you cut out a section). **Trim start/end here** drops everything before/after the playhead. Keys: `S` split, `[` `]` trim, arrows move the playhead (the step follows the zoom, down to one sample; Shift ×10, Alt ÷10, Ctrl one sample), `Delete` removes.
    - Choose **Combine into one file**, or **One file per clip** (handy for splitting a long set into tracks).
    - **Format & quality**: AIFF (lossless); MP3 as CBR (96-320 kbps), VBR (V0-V9) or ABR, with ID3v2.3/2.4 and optional ID3v1; AAC as CBR or VBR with a choice of encoder.
    - **Fades**: a fade in over the start and a fade out over the end of each exported file, in seconds, for every format. The timeline shows the fade as a dimmed ramp. (The fade is applied on export; playback preview does not include it yet.)

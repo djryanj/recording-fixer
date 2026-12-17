@@ -121,17 +121,24 @@
     setView(0);
   }
 
-  async function zoomAt(factor: number, anchorPx: number) {
+  /**
+   * Zoom by `factor` about the playhead, leaving it in the middle of the view. Everything is updated
+   * at once (the native scrollbar catches up after the next render): a trackpad pinch delivers many
+   * events per frame, and waiting for the DOM between them made each one start from a stale view.
+   */
+  function zoomAt(factor: number) {
     autoFit = false;
     const next = Math.min(maxPx, Math.max(fitPx, pxPerSec * factor));
-    const t = (viewX + anchorPx) / pxPerSec;
+    const t = Math.min(total, Math.max(0, playheadSecs));
     pxPerSec = next;
-    await tick();
-    setView(t * next - anchorPx);
+    viewX = Math.min(maxView, Math.max(0, t * next - viewW / 2));
+    void tick().then(() => {
+      if (scroller) scroller.scrollLeft = viewX / scrollScale;
+    });
   }
 
   export function zoomBy(factor: number) {
-    zoomAt(factor, viewW / 2);
+    zoomAt(factor);
   }
 
   /** Zoom so that the stretch from `t0` to `t1` seconds fills the view. */
@@ -739,7 +746,7 @@
   let pinching = false;
   const pinchSpan = () => {
     const xs = [...touches.values()];
-    return { dist: Math.abs(xs[0] - xs[1]), mid: (xs[0] + xs[1]) / 2 };
+    return { dist: Math.abs(xs[0] - xs[1]) };
   };
 
   function pinchDown(e: PointerEvent): boolean {
@@ -758,8 +765,8 @@
     if (e.pointerType !== 'touch' || !touches.has(e.pointerId)) return false;
     touches.set(e.pointerId, localX(e));
     if (touches.size < 2) return pinching;
-    const { dist, mid } = pinchSpan();
-    if (pinchLast > 8 && dist > 8) void zoomAt(dist / pinchLast, mid);
+    const { dist } = pinchSpan();
+    if (pinchLast > 8 && dist > 8) void zoomAt(dist / pinchLast);
     pinchLast = dist;
     return true;
   }
@@ -874,7 +881,7 @@
         e.preventDefault();
         const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
         const factor = Math.min(2, Math.max(0.5, Math.exp(-px * 0.0022)));
-        zoomAt(factor, e.clientX - scroller!.getBoundingClientRect().left);
+        zoomAt(factor);
       } else {
         // Pan in real pixels so a wheel notch moves a few samples when zoomed right in.
         e.preventDefault();

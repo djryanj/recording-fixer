@@ -6,12 +6,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [0.2.1] - 2026-12-17
 
+### Added
+
+- **Undo and redo in the editor.** Every edit (split, trim, remove, reorder, typed start/end times) can be undone with the **Undo** button or `Ctrl+Z` (`Cmd+Z` on a Mac), and redone with **Redo**, `Ctrl+Shift+Z` or `Ctrl+Y`. Dragging a trim handle counts as one step.
+
 ### Changed
 
+- **Zooming centres on the playhead.** The zoom buttons and keys, a pinch and Ctrl+wheel now all zoom in on (and keep in the middle of the view) the playhead, and not on the pointer. Dragging across a waveform still zooms to that stretch.
+- **The arrow keys follow the zoom.** One press moves about eight pixels of the timeline: a large step when zoomed out, shrinking as you zoom in, to exactly one sample frame when zoomed right in. Shift is ten times that, Alt a tenth, and Ctrl is always one sample.
 - A newer version is now announced in a dialog that shows what is new, instead of only a small status-bar note. You can **Download…**, **Skip this version**, **Remind me tomorrow** or **Turn off update checks**. It waits until the editor and any export are closed, is announced again on the next start the same day (the old note vanished on a second start), and a check by hand in Settings overrides an earlier skip. Nothing new is sent anywhere: the choices stay on your computer (see the privacy policy). ([#58](https://github.com/djryanj/recording-fixer/pull/58))
 
 ### Fixed
 
+- **Pinch-to-zoom and Ctrl+wheel zoom jumped about or drifted.** A trackpad pinch sends many events per frame, and each one worked from a view the previous one had not finished updating, so the view ran away. Zoom now updates the view at once.
 - The release notes lost the word `no-ffmpeg` in the installing text, because the release workflow let the shell swallow it. ([#58](https://github.com/djryanj/recording-fixer/pull/58))
 
 ## [0.2.0] - 2026-12-16
