@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-18
+
 ### Added
 
 - **Debug mode** (Settings > Troubleshooting, next to the log file). It makes the log much more detailed so a problem that only happens on one computer can be diagnosed without a special build: the touch, touchpad and wheel events the window receives (also shown in a small panel), the audio devices and formats found and opened, what each folder scan found and why, how long slow steps took, ffmpeg's arguments and output (no folders or tag text), and a short trail of what you did. Off by default; the log is allowed to grow to 5 MB per file while it is on; nothing leaves your computer.
@@ -106,7 +108,8 @@ First public version.
 - Preview playback does not include fades.
 - Installers, bundled ffmpeg and code signing are not set up yet.
 
-[Unreleased]: https://github.com/djryanj/recording-fixer/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/djryanj/recording-fixer/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/djryanj/recording-fixer/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/djryanj/recording-fixer/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/djryanj/recording-fixer/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/djryanj/recording-fixer/releases/tag/v0.1.0
