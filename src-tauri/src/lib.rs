@@ -1660,20 +1660,21 @@ mod tests {
 
     #[test]
     fn ffmpeg_arguments_are_logged_without_folders_or_tag_values() {
-        let args: Vec<std::ffi::OsString> = [
-            "-i",
-            "pipe:0",
-            "-i",
-            "C:\\Users\\someone\\cover.jpg",
-            "-metadata",
-            "artist=Someone Private",
-            "-metadata:s:v",
-            "title=Cover (front)",
-            "/home/someone/Music/My Set.mp3",
-        ]
-        .iter()
-        .map(Into::into)
-        .collect();
+        // Paths use the platform's own separator, so build them rather than writing one out.
+        let dir = Path::new("someone").join("private folder");
+        let cover = dir.join("cover.jpg");
+        let out = dir.join("My Set.mp3");
+        let args: Vec<std::ffi::OsString> = vec![
+            "-i".into(),
+            "pipe:0".into(),
+            "-i".into(),
+            cover.into_os_string(),
+            "-metadata".into(),
+            "artist=Someone Private".into(),
+            "-metadata:s:v".into(),
+            "title=Cover (front)".into(),
+            out.into_os_string(),
+        ];
         assert_eq!(
             redact_args(&args),
             "-i pipe:0 -i cover.jpg -metadata artist=<…> -metadata:s:v title=<…> My Set.mp3"
