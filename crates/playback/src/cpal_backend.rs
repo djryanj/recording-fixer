@@ -144,6 +144,16 @@ impl Backend for CpalBackend {
                 out.extend(describe(&host_name, &device, is_default, probe));
             }
         }
+        for d in &out {
+            log::debug!(
+                "audio device: {} [{}] {} ch, default {} Hz{}",
+                d.name,
+                d.host,
+                d.channels,
+                d.default_rate,
+                if d.is_default { ", system default" } else { "" }
+            );
+        }
         out
     }
 
@@ -197,6 +207,13 @@ impl Backend for CpalBackend {
         let needed = (selection.out_pair * 2 + 2) as u16;
         let choice = choose_config(&infos, preferred_rate, needed, default_rate)
             .ok_or_else(|| format!("{name} offers no output format this app can use"))?;
+        log::debug!(
+            "opening {name}: {} output formats offered, asked for {preferred_rate} Hz and {needed} channels, chose {} ch / {} Hz / {:?}",
+            ranges.len(),
+            ranges[choice.index].channels(),
+            choice.rate,
+            ranges[choice.index].sample_format()
+        );
         let range = ranges[choice.index];
         let supported = range
             .try_with_sample_rate(choice.rate)
@@ -246,8 +263,9 @@ impl Backend for CpalBackend {
     }
 }
 
+/// A GUI app has no console, so this goes to the log (always: an audio error is worth knowing about).
 fn log_stream_error(e: cpal::Error) {
-    eprintln!("audio stream error: {e}");
+    log::warn!("audio stream error: {e}");
 }
 
 fn build_f32(

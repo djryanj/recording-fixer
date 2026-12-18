@@ -157,3 +157,19 @@ export function scrubFrames(pxPerSec: number, rate: number, mods: { shift?: bool
   const scaled = mods.shift ? base * 10 : mods.alt ? base / 10 : base;
   return Math.max(1, Math.round(scaled));
 }
+
+/** A mouse-wheel notch is ~100; a touchpad pinch arrives as Ctrl+wheel with deltas well below this. */
+const PINCH_MAX_DELTA = 60;
+
+/**
+ * Scale change for one Ctrl+wheel event. A notch is about 1.25x. A pinch reports small deltas, so it
+ * gets extra gain that grows with the gesture's speed: a slow pinch stays controllable, a quick one
+ * covers a lot of range. (Negative `deltaY` zooms in.)
+ */
+export function wheelZoomFactor(deltaY: number, deltaMode: number): number {
+  const px = deltaMode === 1 ? deltaY * 16 : deltaY;
+  const speed = Math.abs(px);
+  // Only pixel deltas are a pinch; a wheel that counts in lines is a mouse.
+  const gain = deltaMode === 0 && speed < PINCH_MAX_DELTA ? 3 + Math.min(speed, 30) / 5 : 1;
+  return Math.min(2, Math.max(0.5, Math.exp(-px * 0.0022 * gain)));
+}

@@ -18,7 +18,7 @@ use playback::{
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder};
@@ -39,6 +39,111 @@ fn file_label(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// ffmpeg's arguments for the log: folders are dropped from paths, and tag values (typed by the user) are left out.
+fn redact_args(args: &[std::ffi::OsString]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut tag_next = false;
+    for a in args {
+        let a = a.to_string_lossy();
+        if tag_next {
+            tag_next = false;
+            out.push(format!("{}=<…>", a.split('=').next().unwrap_or("")));
+        } else if a.starts_with("-metadata") {
+            tag_next = true;
+            out.push(a.into_owned());
+        } else if !a.starts_with('-') && (a.contains('/') || a.contains('\\')) {
+            out.push(file_label(&a));
+        } else {
+            out.push(a.into_owned());
+        }
+    }
+    out.join(" ")
+}
+
+/// Playback underruns are counted by the audio callback and noticed here when the UI polls the state.
+/// Returns what to log (at most about once a second), if anything.
+fn underrun_report(
+    seen: &AtomicU64,
+    last_ms: &AtomicU64,
+    total: u64,
+    now_ms: u64,
+) -> Option<String> {
+    let before = seen.load(Ordering::Relaxed);
+    if total <= before || now_ms.saturating_sub(last_ms.load(Ordering::Relaxed)) < 1000 {
+        return None;
+    }
+    seen.store(total, Ordering::Relaxed);
+    last_ms.store(now_ms, Ordering::Relaxed);
+    Some(format!(
+        "audio glitch: the device ran out of audio ({} new, {total} in all)",
+        total - before
+    ))
+}
+
+static SEEN_UNDERRUNS: AtomicU64 = AtomicU64::new(0);
+static LAST_UNDERRUN_LOG_MS: AtomicU64 = AtomicU64::new(0);
+
+/// One line about the machine, so a report starts from what it ran on.
+fn log_environment(app: &AppHandle) {
+    log::info!(
+        "environment: {} {}, webview {}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})"))
+    );
+    if let Some(w) = app.get_webview_window("main") {
+        let scale = w.scale_factor().unwrap_or(0.0);
+        let size = w.inner_size().map(|s| format!("{}x{}", s.width, s.height));
+        let monitor = w.current_monitor().ok().flatten().map(|m| {
+            format!(
+                "{}x{} at {}x",
+                m.size().width,
+                m.size().height,
+                m.scale_factor()
+            )
+        });
+        log::info!(
+            "window: {} px at {scale}x scale, monitor {}",
+            size.unwrap_or_default(),
+            monitor.unwrap_or_else(|| "unknown".into())
+        );
+    }
+    // Asking the OS for its version starts a program, so do it off the startup path.
+    std::thread::spawn(|| {
+        if let Some(v) = os_version() {
+            log::info!("os version: {v}");
+        }
+    });
+}
+
+#[cfg(windows)]
+fn os_version() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("cmd")
+        .args(["/C", "ver"])
+        .creation_flags(0x0800_0000) // no console window
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[cfg(target_os = "macos")]
+fn os_version() -> Option<String> {
+    let out = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
+    Some(format!(
+        "macOS {}",
+        String::from_utf8_lossy(&out.stdout).trim()
+    ))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn os_version() -> Option<String> {
+    None
 }
 
 /// Shared cancel flag for whichever job is running (one at a time).
@@ -168,10 +273,36 @@ fn default_folders() -> Vec<FolderInfo> {
 
 #[tauri::command]
 async fn scan(folders: Vec<String>) -> Result<Vec<FileEntry>, String> {
+    let _timed = logging::Timed::new("scan");
+    let started = Instant::now();
     let folders: Vec<PathBuf> = folders.into_iter().map(PathBuf::from).collect();
-    tauri::async_runtime::spawn_blocking(move || library::scan(&folders))
+    let count = folders.len();
+    let found = tauri::async_runtime::spawn_blocking(move || library::scan(&folders))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if log::log_enabled!(log::Level::Debug) {
+        log::debug!(
+            "scan: {count} folder(s), {} file(s) in {} ms",
+            found.len(),
+            started.elapsed().as_millis()
+        );
+        for e in &found {
+            log::debug!(
+                "  {} [{:?}] {:?}, {}, {} bytes{}",
+                e.name,
+                e.folder_kind,
+                e.status,
+                e.duration_secs
+                    .map_or("length unknown".into(), |d| format!("{d:.1} s")),
+                e.size,
+                e.detail
+                    .as_deref()
+                    .map(|d| format!(": {d}"))
+                    .unwrap_or_default()
+            );
+        }
+    }
+    Ok(found)
 }
 
 #[derive(Serialize)]
@@ -226,6 +357,7 @@ async fn repair(
     paths: Vec<String>,
     in_place: bool,
 ) -> Result<Vec<RepairResult>, String> {
+    let _timed = logging::Timed::new("repair");
     let cancel = jobs.cancel.clone();
     cancel.store(false, Ordering::Relaxed);
     log::info!("repair: {} file(s), in place: {in_place}", paths.len());
@@ -303,6 +435,7 @@ fn describe_apple(a: &export::apple::AppleAac) -> String {
 
 #[tauri::command]
 async fn tool_status(app: AppHandle, user_path: Option<String>) -> Result<ToolStatus, String> {
+    let _timed = logging::Timed::new("tool_status");
     tauri::async_runtime::spawn_blocking(move || {
         let Some(path) = find_ffmpeg(&app, user_path.as_deref()) else {
             log::warn!("ffmpeg was not found");
@@ -331,13 +464,18 @@ async fn tool_status(app: AppHandle, user_path: Option<String>) -> Result<ToolSt
         if export::apple::usable_windows_dll().is_some() {
             aac.insert(0, APPLE_ENCODER.to_string());
         }
+        let version = export::version(&path);
         log::info!(
-            "ffmpeg: {}; AAC encoders: {}",
+            "ffmpeg: {} ({}); AAC encoders: {}",
             path.display(),
+            version
+                .as_deref()
+                .map(|v| v.split(" Copyright").next().unwrap_or(v))
+                .unwrap_or("version unknown"),
             aac.join(", ")
         );
         ToolStatus {
-            ffmpeg_version: export::version(&path),
+            ffmpeg_version: version,
             ffmpeg_path: Some(path.display().to_string()),
             best_aac: aac.first().cloned(),
             aac_encoders: aac,
@@ -377,6 +515,7 @@ struct PlanInfo {
 
 #[tauri::command]
 async fn plan_info(clips: Vec<ClipDto>) -> Result<PlanInfo, String> {
+    let _timed = logging::Timed::new("plan_info");
     let result = tauri::async_runtime::spawn_blocking(move || {
         let plan = edit_core::plan(&to_clips(&clips)).map_err(|e| e.to_string())?;
         Ok(PlanInfo {
@@ -585,6 +724,19 @@ fn run_export(
         Target::Aac { .. } => "m4a",
     };
     let out = library::unique_path(Path::new(&job.output_dir), &stem, "", ext);
+    let started = Instant::now();
+    log::debug!(
+        "export plan: {} clip(s), {} frames, {} Hz {}-bit {} ch, loudness {}, fades {:.2}/{:.2} s -> {}",
+        job.clips.len(),
+        plan.total_frames,
+        plan.format.sample_rate,
+        plan.format.bits,
+        plan.format.channels,
+        if job.loudness.is_some() { "on" } else { "off" },
+        job.fade_in_secs,
+        job.fade_out_secs,
+        file_label(&out.display().to_string())
+    );
     let fade =
         edit_core::Fade::from_secs(job.fade_in_secs, job.fade_out_secs, plan.format.sample_rate);
 
@@ -644,6 +796,8 @@ fn run_export(
         }
     };
 
+    log::debug!("export: prepared in {} ms", started.elapsed().as_millis());
+    let encode_started = Instant::now();
     let mut throttle = Throttle::new(app, format!("Exporting {stem}.{ext}"));
     let mut progress = |done: u64, total: u64| {
         throttle.emit(done, total);
@@ -676,7 +830,7 @@ fn run_export(
                 output: out.clone(),
                 metadata: job.metadata.into(),
             };
-            export::run(
+            let report = export::run(
                 &ffmpeg,
                 &spec,
                 &mut source,
@@ -684,8 +838,19 @@ fn run_export(
                 &mut progress,
             )
             .map_err(|e| e.to_string())?;
+            log::debug!("ffmpeg arguments: {}", redact_args(&report.args));
+            if !report.ffmpeg_log.is_empty() {
+                log::debug!("ffmpeg said:\n{}", report.ffmpeg_log);
+            }
         }
     }
+    let took = encode_started.elapsed();
+    log::debug!(
+        "export: wrote {} MB in {} ms ({:.0} MB/s)",
+        plan.total_bytes() / 1_000_000,
+        took.as_millis(),
+        plan.total_bytes() as f64 / 1e6 / took.as_secs_f64().max(0.001)
+    );
 
     let summary = report
         .and_then(|r| r.lock().ok().and_then(|mut r| r.take()))
@@ -705,6 +870,7 @@ async fn export_audio(
     jobs: State<'_, Jobs>,
     job: ExportJob,
 ) -> Result<ExportOutcome, String> {
+    let _timed = logging::Timed::new("export_audio");
     let cancel = jobs.cancel.clone();
     cancel.store(false, Ordering::Relaxed);
     log::info!(
@@ -748,14 +914,20 @@ fn peaks_for(app: &AppHandle, store: &PeaksStore, path: &str) -> Result<Arc<Peak
     if let Some(p) = lookup(store) {
         return Ok(p); // another request finished it while we waited
     }
+    let name = file_label(path);
+    let build_started = Instant::now();
     let dir = app
         .path()
         .app_cache_dir()
         .map_err(|e| e.to_string())?
         .join("peaks");
     let peaks = match cache::load(&dir, &key).map_err(|e| e.to_string())? {
-        Some(p) => p,
+        Some(p) => {
+            log::debug!("waveform of {name}: from the disk cache");
+            p
+        }
         None => {
+            log::debug!("waveform of {name}: not cached, building");
             // Publish the buckets as they are made, so the timeline can draw the waveform growing.
             let part = Arc::new(Mutex::new(Vec::<i8>::new()));
             if let Ok(mut p) = store.partial.lock() {
@@ -788,6 +960,10 @@ fn peaks_for(app: &AppHandle, store: &PeaksStore, path: &str) -> Result<Arc<Peak
                 p.retain(|(k, _)| *k != mem_key);
             }
             let built = built.map_err(|e| e.to_string())?;
+            log::debug!(
+                "waveform of {name}: built in {} ms",
+                build_started.elapsed().as_millis()
+            );
             if cache::save(&dir, &key, &built).is_ok() {
                 let _ = cache::prune(&dir, PEAK_CACHE_MAX_BYTES);
             }
@@ -816,6 +992,7 @@ async fn ensure_peaks(
     store: State<'_, Arc<PeaksStore>>,
     path: String,
 ) -> Result<PeakInfo, String> {
+    let _timed = logging::Timed::new("ensure_peaks");
     let store = store.inner().clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         peaks_for(&app, &store, &path).map(|p| PeakInfo { frames: p.frames })
@@ -835,6 +1012,7 @@ async fn get_peaks(
     end: u64,
     width: usize,
 ) -> Result<tauri::ipc::Response, String> {
+    let _timed = logging::Timed::new("get_peaks");
     let store = store.inner().clone();
     let width = width.min(8192);
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -867,6 +1045,7 @@ async fn get_peaks(
 /// zooming in to individual samples. At most `peaks::MAX_SAMPLE_FRAMES` (262,144) frames per call.
 #[tauri::command]
 async fn get_samples(path: String, start: u64, end: u64) -> Result<tauri::ipc::Response, String> {
+    let _timed = logging::Timed::new("get_samples");
     let result = tauri::async_runtime::spawn_blocking(move || {
         let v = peaks::read_samples(Path::new(&path), start, end).map_err(|e| e.to_string())?;
         let bytes: Vec<u8> = v.into_iter().flat_map(i16::to_le_bytes).collect();
@@ -888,6 +1067,7 @@ fn cancel_job(jobs: State<'_, Jobs>) {
 
 #[tauri::command]
 async fn audio_devices(pb: State<'_, Arc<Playback>>) -> Result<Vec<DeviceInfo>, String> {
+    let _timed = logging::Timed::new("audio_devices");
     let pb = pb.inner().clone();
     tauri::async_runtime::spawn_blocking(move || pb.devices())
         .await
@@ -899,6 +1079,7 @@ async fn audio_device_details(
     pb: State<'_, Arc<Playback>>,
     id: String,
 ) -> Result<Option<DeviceInfo>, String> {
+    let _timed = logging::Timed::new("audio_device_details");
     let pb = pb.inner().clone();
     tauri::async_runtime::spawn_blocking(move || pb.device_details(&id))
         .await
@@ -910,6 +1091,7 @@ async fn audio_set_device(
     pb: State<'_, Arc<Playback>>,
     selection: DeviceSelection,
 ) -> Result<OpenedInfo, String> {
+    let _timed = logging::Timed::new("audio_set_device");
     let pb = pb.inner().clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         pb.set_device(selection).map_err(|e| e.to_string())
@@ -952,12 +1134,18 @@ fn profile_for(app: &AppHandle, store: &LoudnessStore, path: &str) -> Result<Arc
         .map_err(|e| e.to_string())?
         .join("loudness");
     let on_disk = cache::path_for(&dir, &key).with_extension("lp");
+    let name = file_label(path);
+    let measure_started = Instant::now();
     let profile = match std::fs::read(&on_disk)
         .ok()
         .and_then(|b| Profile::from_bytes(&b))
     {
-        Some(p) => p,
+        Some(p) => {
+            log::debug!("loudness of {name}: from the disk cache");
+            p
+        }
         None => {
+            log::debug!("loudness of {name}: not cached, measuring");
             let d = aiff_core::diagnose_path(file).map_err(|e| e.to_string())?;
             let fmt = PcmFormat {
                 bits: d.format.bits,
@@ -1007,6 +1195,10 @@ fn profile_for(app: &AppHandle, store: &LoudnessStore, path: &str) -> Result<Arc
                 all.retain(|(k, _)| *k != mem_key);
             }
             let p = measured.map_err(|e| e.to_string())?;
+            log::debug!(
+                "loudness of {name}: measured in {} ms",
+                measure_started.elapsed().as_millis()
+            );
             if std::fs::create_dir_all(&dir).is_ok()
                 && std::fs::write(&on_disk, p.to_bytes()).is_ok()
             {
@@ -1098,6 +1290,7 @@ async fn ensure_loudness(
     store: State<'_, Arc<LoudnessStore>>,
     paths: Vec<String>,
 ) -> Result<(), String> {
+    let _timed = logging::Timed::new("ensure_loudness");
     let store = store.inner().clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         for path in &paths {
@@ -1122,6 +1315,7 @@ async fn get_loudness(
     end: u64,
     width: usize,
 ) -> Result<tauri::ipc::Response, String> {
+    let _timed = logging::Timed::new("get_loudness");
     let store = store.inner().clone();
     let width = width.min(8192);
     tauri::async_runtime::spawn_blocking(move || {
@@ -1180,6 +1374,7 @@ async fn loudness_plan(
     clips: Vec<ClipDto>,
     loudness: LoudnessDto,
 ) -> Result<PreviewInfo, String> {
+    let _timed = logging::Timed::new("loudness_plan");
     let store = store.inner().clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         preview_processing(&app, &store, &to_clips(&clips), &loudness).map(|(_, info)| info)
@@ -1206,10 +1401,16 @@ async fn audio_load(
     start_secs: f64,
     loudness: Option<LoudnessDto>,
 ) -> Result<LoadReply, String> {
+    let _timed = logging::Timed::new("audio_load");
     let pb = pb.inner().clone();
     let loudness_store = loudness_store.inner().clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let clips = to_clips(&clips);
+        log::debug!(
+            "audio load: {} clip(s) from {start_secs:.2} s, loudness processing {}",
+            clips.len(),
+            if loudness.is_some() { "on" } else { "off" }
+        );
         let planned = match &loudness {
             Some(l) => Some(preview_processing(&app, &loudness_store, &clips, l)?),
             None => None,
@@ -1221,6 +1422,13 @@ async fn audio_load(
         let info = pb
             .load_with(clips, start_secs, processing)
             .map_err(|e| e.to_string())?;
+        log::debug!(
+            "audio loaded: {:.1} s, {} Hz, {} ch, {}-bit",
+            info.duration_secs,
+            info.rate,
+            info.channels,
+            info.bits
+        );
         Ok::<_, String>(LoadReply {
             info,
             loudness: preview,
@@ -1233,11 +1441,13 @@ async fn audio_load(
 
 #[tauri::command]
 fn audio_play(pb: State<'_, Arc<Playback>>) {
+    log::debug!("audio play");
     pb.play();
 }
 
 #[tauri::command]
 fn audio_pause(pb: State<'_, Arc<Playback>>) {
+    log::debug!("audio pause");
     pb.pause();
 }
 
@@ -1253,12 +1463,28 @@ fn audio_volume(pb: State<'_, Arc<Playback>>, volume: f32) {
 
 #[tauri::command]
 fn audio_state(pb: State<'_, Arc<Playback>>) -> PlaybackState {
-    pb.state()
+    let state = pb.state();
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    if let Some(line) = underrun_report(
+        &SEEN_UNDERRUNS,
+        &LAST_UNDERRUN_LOG_MS,
+        state.underruns,
+        now_ms,
+    ) {
+        log::warn!("{line}");
+    }
+    if let Some(e) = &state.error {
+        log::debug!("audio engine reports: {e}");
+    }
+    state
 }
 
 /// Checks a picked cover image (JPEG or PNG, not huge) and returns its bytes for the thumbnail.
 #[tauri::command]
 async fn cover_preview(path: String) -> Result<tauri::ipc::Response, String> {
+    let _timed = logging::Timed::new("cover_preview");
     let result = tauri::async_runtime::spawn_blocking(move || {
         export::cover::check(Path::new(&path)).map_err(|e| e.to_string())?;
         std::fs::read(&path)
@@ -1304,6 +1530,12 @@ fn read_log(dir: State<'_, LogDir>) -> String {
     logging::read_tail(&dir.0, 256 * 1024)
 }
 
+/// Settings > Troubleshooting > Debug mode: log in more detail while it is on.
+#[tauri::command]
+fn set_debug_logging(enabled: bool) {
+    logging::set_debug(enabled);
+}
+
 /// Lets the UI record its own errors (uncaught exceptions) in the same file.
 #[tauri::command]
 fn log_ui(level: String, message: String) {
@@ -1318,6 +1550,7 @@ fn log_ui(level: String, message: String) {
 /// Asks GitHub's public release list whether a newer version exists. See update.rs and PRIVACY.md.
 #[tauri::command]
 async fn check_for_update(app: AppHandle) -> Result<update::UpdateInfo, String> {
+    let _timed = logging::Timed::new("check_for_update");
     let current = app.package_info().version.to_string();
     let result = tauri::async_runtime::spawn_blocking(move || update::check(&current))
         .await
@@ -1344,6 +1577,12 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
         .expect("tauri.conf.json defines the main window");
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut builder = WebviewWindowBuilder::from_config(app, config)?;
+    // WebView2 passes a touchpad pinch to the page (as Ctrl+wheel) only when pinch zoom is enabled, and
+    // this is the one switch wry gives for it. The UI cancels the browser's own page zoom (pageZoom.ts).
+    #[cfg(windows)]
+    {
+        builder = builder.zoom_hotkeys_enabled(true);
+    }
     #[cfg(windows)]
     if let Some(extra) = std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
         // wry's own defaults, which setting the arguments replaces.
@@ -1377,6 +1616,7 @@ pub fn run() {
             }
             app.manage(LogDir(log_dir));
             create_main_window(app.handle())?;
+            log_environment(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1403,6 +1643,7 @@ pub fn run() {
             cover_preview,
             log_location,
             read_log,
+            set_debug_logging,
             log_ui,
             ensure_loudness,
             get_loudness,
@@ -1416,6 +1657,40 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ffmpeg_arguments_are_logged_without_folders_or_tag_values() {
+        let args: Vec<std::ffi::OsString> = [
+            "-i",
+            "pipe:0",
+            "-i",
+            "C:\\Users\\someone\\cover.jpg",
+            "-metadata",
+            "artist=Someone Private",
+            "-metadata:s:v",
+            "title=Cover (front)",
+            "/home/someone/Music/My Set.mp3",
+        ]
+        .iter()
+        .map(Into::into)
+        .collect();
+        assert_eq!(
+            redact_args(&args),
+            "-i pipe:0 -i cover.jpg -metadata artist=<…> -metadata:s:v title=<…> My Set.mp3"
+        );
+    }
+
+    #[test]
+    fn underruns_are_reported_when_they_grow_and_at_most_about_once_a_second() {
+        let (seen, last) = (AtomicU64::new(0), AtomicU64::new(0));
+        assert_eq!(underrun_report(&seen, &last, 0, 5_000), None);
+        let first = underrun_report(&seen, &last, 3, 5_000).unwrap();
+        assert!(first.contains("3 new, 3 in all"), "{first}");
+        assert_eq!(underrun_report(&seen, &last, 5, 5_300), None, "too soon");
+        let later = underrun_report(&seen, &last, 5, 6_500).unwrap();
+        assert!(later.contains("2 new, 5 in all"), "{later}");
+        assert_eq!(underrun_report(&seen, &last, 5, 9_000), None, "nothing new");
+    }
 
     #[test]
     fn file_names_cannot_escape_the_output_folder() {

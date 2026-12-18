@@ -149,6 +149,7 @@ export function installBackend(invoke: Mock, cfg: BackendConfig = {}): Backend {
       case 'read_log':
         return '2026-01-01T00:00:00Z INFO  starting\n';
       case 'log_ui':
+      case 'set_debug_logging':
         return null;
       case 'plugin:app|version':
         return '0.1.0';

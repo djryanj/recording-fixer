@@ -20,16 +20,18 @@ export class History<T> {
   /**
    * Note that `before` became `after`. Edits sharing a `key` that follow each other within `mergeMs`
    * are one step, so dragging a trim handle is a single undo, not hundreds.
+   * Returns true when this made a new undo step (false if nothing changed or it joined the last step).
    */
-  record(before: T, after: T, key?: string, now = Date.now()) {
-    if (before === after) return;
+  record(before: T, after: T, key?: string, now = Date.now()): boolean {
+    if (before === after) return false;
     const merge = key !== undefined && key === this.lastKey && now - this.lastAt <= this.mergeMs && this.past.length > 0;
     this.lastKey = key;
     this.lastAt = now;
     this.future = [];
-    if (merge) return;
+    if (merge) return false;
     this.past.push(before);
     if (this.past.length > this.limit) this.past.shift();
+    return true;
   }
 
   /** The state to go back to, given the current one; undefined when there is nothing to undo. */

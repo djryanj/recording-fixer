@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api } from './api';
   import { formatDuration } from './format';
-  import { fadeCurve, formatTick, move, niceTickStep, place, snapToFrame, totalSecs, trimEnd, trimStart, type TClip } from './timeline';
+  import { fadeCurve, formatTick, move, niceTickStep, place, snapToFrame, totalSecs, trimEnd, trimStart, type TClip, wheelZoomFactor } from './timeline';
 
   interface Props {
     clips: TClip[];
@@ -130,6 +130,7 @@
     autoFit = false;
     const next = Math.min(maxPx, Math.max(fitPx, pxPerSec * factor));
     const t = Math.min(total, Math.max(0, playheadSecs));
+    window.dispatchEvent(new CustomEvent('rf-zoom', { detail: { factor: Math.round(factor * 1000) / 1000, from: Math.round(pxPerSec * 1000) / 1000, to: Math.round(next * 1000) / 1000, playhead: t, max: maxPx, fit: fitPx } }));
     pxPerSec = next;
     viewX = Math.min(maxView, Math.max(0, t * next - viewW / 2));
     void tick().then(() => {
@@ -879,9 +880,7 @@
         // A trackpad pinch arrives as a stream of ctrl+wheel events with small deltas; a mouse wheel
         // notch is ~100. Scaling by delta gives smooth pinching and about 1.25x per notch.
         e.preventDefault();
-        const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-        const factor = Math.min(2, Math.max(0.5, Math.exp(-px * 0.0022)));
-        zoomAt(factor);
+        zoomAt(wheelZoomFactor(e.deltaY, e.deltaMode));
       } else {
         // Pan in real pixels so a wheel notch moves a few samples when zoomed right in.
         e.preventDefault();
