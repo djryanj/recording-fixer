@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **Debug mode** (Settings > Troubleshooting, next to the log file). It makes the log much more detailed so a problem that only happens on one computer can be diagnosed without a special build: the touch, touchpad and wheel events the window receives (also shown in a small panel), the audio devices and formats found and opened, what each folder scan found and why, how long slow steps took, ffmpeg's arguments and output (no folders or tag text), and a short trail of what you did. Off by default; the log is allowed to grow to 5 MB per file while it is on; nothing leaves your computer.
+- The log now always records, once per start, a few lines about the machine (OS version, web view version, window and screen scale, touch support, ffmpeg's version), and audio glitches and audio device errors (which were printed where nobody could see them).
+
+### Changed
+
+- **Pinch-to-zoom follows how fast you pinch.** A gentle pinch is controllable, a quick one covers a lot of range. A mouse-wheel notch with Ctrl is unchanged.
+
+### Fixed
+
+- **A touchpad pinch did nothing on some Windows laptops** (a touchscreen pinch and Ctrl+wheel worked). The window now lets the touchpad pinch through to the timeline; the browser's own page zoom (Ctrl+wheel, Ctrl +/−/0, a pinch outside the timeline) stays off.
+
 ## [0.2.1] - 2026-12-17
 
 ### Added

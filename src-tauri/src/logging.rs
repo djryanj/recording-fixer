@@ -8,11 +8,17 @@ use log::{LevelFilter, Log, Metadata, Record};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const FILE_NAME: &str = "recording-fixer.log";
 const MAX_BYTES: u64 = 1024 * 1024;
+/// While debug mode is on the log gets this much room per file, since it fills much faster.
+const DEBUG_MAX_BYTES: u64 = 5 * 1024 * 1024;
+static DEBUG_ON: AtomicBool = AtomicBool::new(false);
+/// Commands that take longer than this are noted (in debug mode), so a slow step is easy to find.
+const SLOW_COMMAND: Duration = Duration::from_millis(200);
 
 pub fn log_file(dir: &Path) -> PathBuf {
     dir.join(FILE_NAME)
@@ -55,7 +61,12 @@ impl Inner {
     }
 
     fn write_line(&mut self, line: &str) -> io::Result<()> {
-        if self.size > 0 && self.size + line.len() as u64 > self.max {
+        let max = if DEBUG_ON.load(Ordering::Relaxed) {
+            self.max.max(DEBUG_MAX_BYTES)
+        } else {
+            self.max
+        };
+        if self.size > 0 && self.size + line.len() as u64 > max {
             self.rotate()?;
         }
         let file = self
@@ -74,8 +85,11 @@ struct FileLogger {
 
 impl Log for FileLogger {
     fn enabled(&self, m: &Metadata) -> bool {
-        // Our own messages at the configured level; dependencies only when they report a problem.
-        m.level() <= LevelFilter::Warn || m.target().starts_with("recording_fixer")
+        // Our own messages (the app and its playback engine) at the configured level; other
+        // dependencies only when they report a problem.
+        m.level() <= LevelFilter::Warn
+            || m.target().starts_with("recording_fixer")
+            || m.target().starts_with("playback")
     }
 
     fn log(&self, r: &Record) {
@@ -130,6 +144,54 @@ fn format_utc(secs: u64) -> String {
     )
 }
 
+/// The level chosen at start (`RECORDING_FIXER_LOG`), which debug mode returns to when it is turned off.
+static BASE_LEVEL: std::sync::OnceLock<LevelFilter> = std::sync::OnceLock::new();
+
+/// The level to log at: Debug while debug mode is on, otherwise what the program started with.
+fn level_for(debug: bool, base: LevelFilter) -> LevelFilter {
+    if debug {
+        base.max(LevelFilter::Debug)
+    } else {
+        base
+    }
+}
+
+/// Settings > Troubleshooting > Debug mode.
+pub fn set_debug(on: bool) {
+    DEBUG_ON.store(on, Ordering::Relaxed);
+    let base = BASE_LEVEL.get().copied().unwrap_or(LevelFilter::Info);
+    log::set_max_level(level_for(on, base));
+    log::info!("debug mode {}", if on { "on" } else { "off" });
+}
+
+/// Notes in the log (debug mode) how long a command took, if it was slow. Hold it for the command's duration.
+pub struct Timed {
+    name: &'static str,
+    start: Instant,
+}
+
+impl Timed {
+    pub fn new(name: &'static str) -> Self {
+        Timed {
+            name,
+            start: Instant::now(),
+        }
+    }
+}
+
+impl Drop for Timed {
+    fn drop(&mut self) {
+        let took = self.start.elapsed();
+        if is_slow(took) {
+            log::debug!("{} took {} ms", self.name, took.as_millis());
+        }
+    }
+}
+
+fn is_slow(took: Duration) -> bool {
+    took >= SLOW_COMMAND
+}
+
 /// Start logging into `dir`. Also records panics, with a backtrace, before the default handler runs.
 pub fn init(dir: &Path) -> io::Result<()> {
     let level = match std::env::var("RECORDING_FIXER_LOG").as_deref() {
@@ -143,6 +205,7 @@ pub fn init(dir: &Path) -> io::Result<()> {
     if log::set_boxed_logger(Box::new(logger)).is_err() {
         return Ok(()); // already set (tests)
     }
+    let _ = BASE_LEVEL.set(level);
     log::set_max_level(level);
 
     let previous = std::panic::take_hook();
@@ -179,6 +242,25 @@ pub fn read_tail(dir: &Path, max_bytes: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_slow_commands_are_noted() {
+        use super::is_slow;
+        use std::time::Duration;
+        assert!(!is_slow(Duration::from_millis(5)));
+        assert!(is_slow(Duration::from_millis(200)));
+        assert!(is_slow(Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn debug_mode_raises_the_level_and_off_returns_to_the_start_level() {
+        use super::level_for;
+        use log::LevelFilter::{Debug, Info, Trace};
+        assert_eq!(level_for(false, Info), Info);
+        assert_eq!(level_for(true, Info), Debug);
+        assert_eq!(level_for(true, Trace), Trace); // never lowers an explicitly chosen level
+        assert_eq!(level_for(false, Trace), Trace);
+    }
+
     use super::*;
 
     #[test]

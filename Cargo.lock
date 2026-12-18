@@ -2720,6 +2720,7 @@ dependencies = [
  "cpal",
  "dynamics",
  "edit-core",
+ "log",
  "ringbuf",
  "rubato",
  "serde",

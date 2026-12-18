@@ -248,7 +248,7 @@ describe('timeline interaction', () => {
       return props;
     };
 
-    it('a mouse-wheel notch with Ctrl zooms about 1.25x, and a small trackpad pinch much less', async () => {
+    it('a mouse-wheel notch with Ctrl zooms about 1.25x, and a small trackpad pinch a gentler step', async () => {
       await setup();
       const fitted = px();
       await wheel(-100);
@@ -256,7 +256,8 @@ describe('timeline interaction', () => {
       const before = px();
       await wheel(-4); // a trackpad pinch reports ctrl+wheel with tiny deltas
       await waitFor(() => expect(px()).toBeGreaterThan(before));
-      expect(px()).toBeLessThan(before * 1.02);
+      expect(px()).toBeGreaterThan(before * 1.02);
+      expect(px()).toBeLessThan(before * 1.1);
     });
 
     const scroller = () => canvas().closest('.scroller') as HTMLElement;

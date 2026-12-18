@@ -19,6 +19,7 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   import { applyTheme, loadTheme, nextTheme, themeLabel, type Theme } from './lib/theme';
   import { appVersion, ISSUES_URL, openLink } from './lib/about';
   import SettingsDialog from './lib/SettingsDialog.svelte';
+  import { trail } from './lib/debugMode';
   import { cachedUpdate, checkForUpdate, checkIsDue, plainNotes, remindLater, setUpdateChecks, shouldPrompt, skipVersion, updateChecksEnabled } from './lib/updates';
   import Transport from './lib/Transport.svelte';
 
@@ -155,6 +156,7 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
   async function refresh() {
     const paths = folders.filter((f) => f.enabled).map((f) => f.path);
     scanning = true;
+    trail(`scan: ${paths.length} folder(s)`);
     try {
       entries = await api.scan(paths);
       const have = new Set(entries.map((e) => e.path));
@@ -281,6 +283,7 @@ import { api, type FileEntry, type FolderInfo, type Progress, type ToolStatus, t
 
   async function doRepair() {
     showRepair = false;
+    trail(`repair: ${selectedEntries.filter((e) => e.status === 'broken').length} file(s), in place ${repairInPlace}`);
     const paths = selectedEntries.filter((e) => e.status === 'broken').map((e) => e.path);
     const results = await runJob(() => api.repair(paths, repairInPlace));
     if (!results) return;

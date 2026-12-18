@@ -37,6 +37,7 @@
   import Timeline from './Timeline.svelte';
   import Transport from './Transport.svelte';
   import { frames, locate, move, removeAt, scrubFrames, snapToFrame, splitAt, toBackend, totalSecs, trimEnd, trimStart, type TClip } from './timeline';
+  import { trail } from './debugMode';
   import { History } from './history';
 
   interface Props {
@@ -246,13 +247,16 @@
   const canStart = $derived(clips.length > 0 && !planError && !tooBigForAiff && unknownTokens.length === 0 && jobs.every((j) => j.stem !== '') && outputDir !== '');
   const sample = $derived(plans[0].ctx);
 
+  // svelte-ignore state_referenced_locally
+  trail(`editor opened: ${clips.length} clip(s)`);
+
   // ---- editing actions -----------------------------------------------------
 
   // Every edit goes through commit() so it can be undone; the clip list is replaced, never mutated.
   const history = new History<TClip[]>();
   let historyTick = $state(0); // History is not reactive; this makes the buttons follow it
-  function commit(next: TClip[], key?: string) {
-    history.record(clips, next, key);
+  function commit(next: TClip[], key?: string, what = 'edit') {
+    if (history.record(clips, next, key)) trail(`${what}: ${clips.length} -> ${next.length} clip(s)`);
     clips = next;
     historyTick++;
   }
@@ -262,12 +266,18 @@
     if (!to.some((c) => c.id === selectedId)) selectedId = to[0]?.id ?? null;
     historyTick++;
   }
-  const undo = () => restore(history.undo(clips));
-  const redo = () => restore(history.redo(clips));
+  const undo = () => {
+    trail('undo');
+    restore(history.undo(clips));
+  };
+  const redo = () => {
+    trail('redo');
+    restore(history.redo(clips));
+  };
   const canUndo = $derived(historyTick >= 0 && history.canUndo);
   const canRedo = $derived(historyTick >= 0 && history.canRedo);
 
-  const replace = (c: TClip) => commit(clips.map((x) => (x.id === c.id ? c : x)));
+  const replace = (c: TClip) => commit(clips.map((x) => (x.id === c.id ? c : x)), undefined, 'trim');
 
   function seek(secs: number) {
     const s = snapToFrame(clips, secs); // always a whole sample frame
@@ -278,7 +288,7 @@
   function split() {
     if (!at || !canSplit) return;
     const id = nextId++;
-    commit(splitAt(clips, at.index, at.sourceFrame, id));
+    commit(splitAt(clips, at.index, at.sourceFrame, id), undefined, 'split');
   }
   function trimStartHere() {
     if (at) replace(trimStart(clips[at.index], at.sourceFrame));
@@ -292,7 +302,7 @@
     const index = selectedIndex;
     const next = removeAt(clips, index);
     if (next === clips) return;
-    commit(next);
+    commit(next, undefined, 'remove clip');
     selectedId = next[Math.min(index, next.length - 1)].id;
   }
   // Drag a row's grip to reorder. Pointer events, not HTML5 drag-and-drop, so it behaves the same in every webview.
@@ -319,17 +329,17 @@
   }
   function gripUp() {
     if (!drag) return;
-    commit(move(clips, drag.from, drag.over));
+    commit(move(clips, drag.from, drag.over), undefined, 'reorder');
     drag = null;
   }
   function gripKey(e: KeyboardEvent, i: number) {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
     const to = i + (e.key === 'ArrowUp' ? -1 : 1);
-    commit(move(clips, i, to));
+    commit(move(clips, i, to), undefined, 'reorder');
     queueMicrotask(() => rowsEl?.querySelectorAll<HTMLElement>('.grip')[Math.max(0, Math.min(to, clips.length - 1))]?.focus());
   }
-  const shift = (d: number) => commit(move(clips, selectedIndex, selectedIndex + d));
+  const shift = (d: number) => commit(move(clips, selectedIndex, selectedIndex + d), undefined, 'reorder');
   const resetTrim = () => selected && replace({ ...selected, start: 0, end: selected.total });
 
   function onkeydown(e: KeyboardEvent) {
@@ -409,6 +419,7 @@
   function start() {
     patchSavedExport({ format, nameTemplate, tags, outputDir, fadeIn: fadeInSecs, fadeOut: fadeOutSecs, loudness: $state.snapshot(loudness) });
     void audio.pause();
+    trail(`start export: ${jobs.length} file(s), ${format.kind}, loudness ${loudness.mode}, fades ${fadeInSecs > 0 || fadeOutSecs > 0 ? 'on' : 'off'}`);
     onstart({ target: buildTarget(format), loudness: buildLoudness(loudness), outputDir, jobs });
   }
 </script>
@@ -438,7 +449,7 @@
       bind:this={timeline}
       onselect={(id) => (selectedId = id)}
       onseek={seek}
-      onchange={(c) => commit(c, c.length === clips.length && c.every((x, i) => x.id === clips[i].id) ? 'trim' : undefined)}
+      onchange={(c) => commit(c, c.length === clips.length && c.every((x, i) => x.id === clips[i].id) ? 'trim' : undefined, 'timeline edit')}
     />
   </section>
 

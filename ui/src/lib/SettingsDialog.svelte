@@ -3,6 +3,7 @@
   import type { ToolStatus } from './api';
   import { appVersion, GUIDE_URL, ISSUES_URL, openLink, PRIVACY_URL, REPO_URL } from './about';
   import { api, type UpdateInfo } from './api';
+  import { debugModeEnabled, setDebugMode } from './debugMode';
   import { checkForUpdate, forgetDismissals, setUpdateChecks, skippedVersion, updateChecksEnabled } from './updates';
   import { clampFade, defaultFormat, encoderLabel, sanitizeFormat, sanitizeLoudness, type FormatState, type LoudnessState } from './exportOptions';
   import { loadSavedExport, patchSavedExport } from './exportSettings';
@@ -30,6 +31,7 @@
   let appVer = $state('');
   onMount(() => void appVersion().then((v) => (appVer = v)));
 
+  let debugOn = $state(debugModeEnabled());
   let autoCheck = $state(updateChecksEnabled());
   let checking = $state(false);
   let checked = $state<UpdateInfo | null>(null);
@@ -212,6 +214,12 @@
         <button onclick={copyLog}>Copy log to clipboard</button>
         {#if logNote}<span class="muted" role="status">{logNote}</span>{/if}
       </div>
+      <label class="check"><input type="checkbox" bind:checked={debugOn} onchange={() => setDebugMode(debugOn)} /> Debug mode: record extra detail in the log</label>
+      <p class="why">
+        For tracking down a problem (usually only needed when requested by the project maintainers). It writes more to the same log file and
+        shows a small panel of events in the main window. The log grows rapidly when on, so only turn it on when absolutely required.
+        Nothing is sent anywhere.
+      </p>
     </section>
 
     <section aria-label="About">

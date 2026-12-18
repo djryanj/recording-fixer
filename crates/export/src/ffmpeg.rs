@@ -243,13 +243,20 @@ fn tail(s: &str, max: usize) -> String {
     s[start..].trim().to_string()
 }
 
+/// What an encode did, for the log: the arguments ffmpeg was given and the end of its own log.
+#[derive(Debug, Clone, Default)]
+pub struct RunReport {
+    pub args: Vec<OsString>,
+    pub ffmpeg_log: String,
+}
+
 /// Spawn ffmpeg, let `feed` write to its stdin, and clean up the output on any failure.
-fn with_ffmpeg(ffmpeg: &Path, output: &Path, args: Vec<OsString>, feed: Feed) -> Result<()> {
+fn with_ffmpeg(ffmpeg: &Path, output: &Path, args: Vec<OsString>, feed: Feed) -> Result<RunReport> {
     if output.exists() {
         return Err(Error::OutputExists(output.display().to_string()));
     }
     let mut child = command(ffmpeg)
-        .args(args)
+        .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -288,7 +295,10 @@ fn with_ffmpeg(ffmpeg: &Path, output: &Path, args: Vec<OsString>, feed: Feed) ->
             status: status.to_string(),
             log,
         }),
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(RunReport {
+            args,
+            ffmpeg_log: log,
+        }),
     };
     if result.is_err() {
         let _ = std::fs::remove_file(output);
@@ -304,7 +314,7 @@ pub fn run(
     source: &mut dyn Read,
     total_bytes: u64,
     progress: Progress,
-) -> Result<()> {
+) -> Result<RunReport> {
     if let Some(c) = &spec.metadata.cover {
         crate::cover::check(c)?;
     }
@@ -326,7 +336,7 @@ fn run_apple(
     source: &mut dyn Read,
     total_bytes: u64,
     progress: Progress,
-) -> Result<()> {
+) -> Result<RunReport> {
     let dll = crate::apple::usable_windows_dll().ok_or_else(|| {
         Error::Apple("Apple Application Support (CoreAudioToolbox.dll) was not found".into())
     })?;
@@ -349,7 +359,7 @@ fn run_apple(
     _: &mut dyn Read,
     _: u64,
     _: Progress,
-) -> Result<()> {
+) -> Result<RunReport> {
     Err(Error::Apple(
         "direct Apple AAC encoding is only available on Windows; use ffmpeg's aac_at".into(),
     ))

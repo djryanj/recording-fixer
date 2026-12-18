@@ -42,6 +42,14 @@ describe('History', () => {
     expect(h.undo('b')).toBe('a');
   });
 
+  it('says whether an edit made a new step', () => {
+    const h = new History<string>();
+    expect(h.record('a', 'a')).toBe(false);
+    expect(h.record('a', 'b', 'trim', 0)).toBe(true);
+    expect(h.record('b', 'c', 'trim', 100)).toBe(false);
+    expect(h.record('c', 'd', 'other', 200)).toBe(true);
+  });
+
   it('ignores an edit that changed nothing and caps its length', () => {
     const h = new History<number>(3);
     h.record(1, 1);

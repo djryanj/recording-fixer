@@ -15,7 +15,7 @@ pub mod ffmpeg;
 pub mod options;
 
 pub use encoders::{parse_encoders, Encoders};
-pub use ffmpeg::{build_args, locate_ffmpeg, probe_encoders, run, version, ExportSpec};
+pub use ffmpeg::{build_args, locate_ffmpeg, probe_encoders, run, version, ExportSpec, RunReport};
 pub use options::{AacMode, Codec, Metadata, Mp3Mode, Mp3Options, APPLE_ENCODER};
 
 #[derive(Debug, thiserror::Error)]

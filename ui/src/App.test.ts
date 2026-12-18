@@ -812,6 +812,23 @@ describe('updates and troubleshooting', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('starting')));
     expect(sec).toHaveTextContent('Copied');
   });
+
+  it('Settings: debug mode sits with the log, is remembered, and turns the extra logging on and off', async () => {
+    const u = user();
+    localStorage.removeItem('debugMode.v1');
+    await mount();
+    const sec = within(await open()).getByRole('region', { name: 'Troubleshooting' });
+    const box = within(sec).getByRole('checkbox', { name: /Debug mode/ });
+    expect(box).not.toBeChecked();
+    await u.click(box);
+    expect(localStorage.getItem('debugMode.v1')).toBe('1');
+    await waitFor(() => expect(backend.of('set_debug_logging').at(-1)).toEqual({ enabled: true }));
+    expect(document.querySelector('[data-testid="debug-panel"]')).not.toBeNull();
+    await u.click(box);
+    expect(localStorage.getItem('debugMode.v1')).toBeNull();
+    await waitFor(() => expect(backend.of('set_debug_logging').at(-1)).toEqual({ enabled: false }));
+    expect(document.querySelector('[data-testid="debug-panel"]')).toBeNull();
+  });
 });
 
 describe('loudness maximizer', () => {

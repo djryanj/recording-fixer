@@ -467,3 +467,7 @@ code {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--dim);
 }
+
+html {
+  touch-action: pan-x pan-y; /* a two-finger pinch must not zoom the window; the timeline handles its own */
+}

@@ -228,6 +228,8 @@ export const api = {
   checkForUpdate: () => invoke<UpdateInfo>('check_for_update'),
   logLocation: () => invoke<string>('log_location'),
   readLog: () => invoke<string>('read_log'),
+  /** Debug mode: record more detail in the log (the backend half; the UI records input events itself). */
+  setDebugLogging: (enabled: boolean) => invoke<void>('set_debug_logging', { enabled }),
   logUi: (level: 'error' | 'warn' | 'info', message: string) => invoke<void>('log_ui', { level, message }),
   /** What the loudness processing comes to for an edit list: overall gain, its range, and the gain over time. */
   loudnessPlan: (clips: Clip[], loudness: LoudnessJob) => invoke<PreviewInfo>('loudness_plan', { clips, loudness }),

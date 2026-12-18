@@ -20,6 +20,7 @@ edit-core.workspace = true
 cpal = "0.18"
 rubato = "5"
 ringbuf = "0.6"
+log = "0.4"
 serde = { version = "1", features = ["derive"] }
 thiserror.workspace = true
 

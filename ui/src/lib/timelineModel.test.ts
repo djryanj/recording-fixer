@@ -8,6 +8,7 @@ import {
   place,
   removeAt,
   scrubFrames,
+  wheelZoomFactor,
   snapToFrame,
   splitAt,
   toBackend,
@@ -189,5 +190,31 @@ describe('scrubFrames (arrow-key step follows the zoom)', () => {
     expect(scrubFrames(100, R, { ctrl: true })).toBe(1);
     expect(scrubFrames(10, R, { alt: true })).toBe(Math.round(0.08 * R));
     expect(scrubFrames(R * 40, R, { alt: true })).toBe(1);
+  });
+});
+
+describe('wheelZoomFactor (Ctrl+wheel and touchpad pinch)', () => {
+  it('a mouse-wheel notch is about 1.25x and unchanged', () => {
+    expect(wheelZoomFactor(-100, 0)).toBeCloseTo(Math.exp(0.22), 5);
+    expect(wheelZoomFactor(100, 0)).toBeCloseTo(Math.exp(-0.22), 5);
+    expect(wheelZoomFactor(-3, 1)).toBeCloseTo(Math.exp(0.1056), 3); // a wheel counting in lines is a mouse: no pinch gain
+  });
+  it('a pinch is zoomed in by spreading (negative delta) and out by closing', () => {
+    expect(wheelZoomFactor(-4, 0)).toBeGreaterThan(1);
+    expect(wheelZoomFactor(4, 0)).toBeLessThan(1);
+    expect(wheelZoomFactor(-4, 0) * wheelZoomFactor(4, 0)).toBeCloseTo(1, 9);
+  });
+  it('a gentle pinch zooms several times faster than the plain scaling would', () => {
+    for (const d of [1, 3, 8]) expect(Math.log(wheelZoomFactor(-d, 0))).toBeGreaterThan(d * 0.0022 * 2.5);
+  });
+  it('a faster pinch gains more per unit of movement', () => {
+    const rate = (d: number) => Math.log(wheelZoomFactor(-d, 0)) / d;
+    expect(rate(8)).toBeGreaterThan(rate(1));
+    expect(rate(25)).toBeGreaterThan(rate(8));
+  });
+  it('one event never changes the scale by more than 2x either way', () => {
+    expect(wheelZoomFactor(-59, 0)).toBeLessThanOrEqual(2);
+    expect(wheelZoomFactor(59, 0)).toBeGreaterThanOrEqual(0.5);
+    expect(wheelZoomFactor(-100000, 0)).toBe(2);
   });
 });

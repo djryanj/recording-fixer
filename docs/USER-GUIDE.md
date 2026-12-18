@@ -260,7 +260,7 @@ The **⚙ Settings** button holds:
 - **ffmpeg**: shows which ffmpeg is used and where it was found. The one included with the app is used unless you point the app at another with **Choose a different ffmpeg…**: see [ffmpeg](#ffmpeg-and-using-your-own).
 - **Playback**: opens the audio output window.
 - **Updates and privacy**: whether the app looks for a newer version at start-up, a **Check now** button (which overrides an earlier skip or "remind me"), and, if you skipped a version, a button to stop skipping it.
-- **Troubleshooting**: **Show log file** and **Copy log to clipboard**.
+- **Troubleshooting**: **Show log file**, **Copy log to clipboard** and **Debug mode**.
 - **About**: the version, licence and a link to report a problem.
 
 The colour theme (Auto, Dark or Light) is the button next to Settings.
@@ -280,6 +280,8 @@ The one thing it can do online is ask GitHub whether a newer version exists: a p
 ## When something goes wrong
 
 **The app keeps a log** of what it did and any errors, on your computer only. Settings → Troubleshooting → **Show log file** opens its folder; **Copy log to clipboard** copies the end of it so you can paste it into a bug report. It can contain the names of the recordings you worked with, so have a look before you share it. (On Windows the folder is `%LOCALAPPDATA%\com.ryanjjacobs.recording-fixer\logs`.)
+
+**Debug mode** (Settings → Troubleshooting) is for tracking down a problem, usually only when the project maintainers ask for it. While it is on, the log gets much more detail (audio devices and formats, what each folder scan found, how long slow steps took, ffmpeg's settings and output, and a short trail of what you did) and a small green panel at the bottom-left of the window lists the touch, touchpad and mouse-wheel events the app receives; do the thing that fails, then use **Copy log to clipboard** and send it with your report. It stays on until you turn it off, and the log grows rapidly while it is on, so only turn it on when absolutely required and turn it off afterwards.
 
 **Report a problem** with the button in Settings → About (or the link at the bottom of the window): [github.com/djryanj/recording-fixer/issues](https://github.com/djryanj/recording-fixer/issues). Say what you did, what you expected, and what happened, and attach the log.
 
